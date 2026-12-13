@@ -1,5 +1,6 @@
 import type { jsPDF } from "jspdf";
 import { Note, Folder } from "@/lib/storage";
+import { noteTitle } from "@/lib/noteTitle";
 
 /**
  * Export service for converting notes to various formats
@@ -204,10 +205,7 @@ function renderNoteToPDF(doc: jsPDF, note: Note): void {
 
   doc.setFont("helvetica", "bold");
   doc.setFontSize(18);
-  writeLines(
-    doc.splitTextToSize(pdfText(note.title) || "Untitled", maxWidth),
-    22
-  );
+  writeLines(doc.splitTextToSize(noteTitle(pdfText(note.title)), maxWidth), 22);
 
   y += 6;
   doc.setFont("helvetica", "normal");

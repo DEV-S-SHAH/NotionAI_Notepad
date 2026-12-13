@@ -114,6 +114,7 @@ import {
   getMimeType,
   createBackup,
 } from "@/lib/exportService";
+import { noteTitle } from "@/lib/noteTitle";
 
 export default function NotesApp() {
   usePageTitle("Notes");
@@ -1598,7 +1599,7 @@ export default function NotesApp() {
       {showShare && currentNote && (
         <ShareModal
           noteId={currentNote.id}
-          noteTitle={currentNote.title || "Untitled Note"}
+          noteTitle={noteTitle(currentNote.title, "Untitled Note")}
           noteContent={currentNote.content}
           onClose={() => setShowShare(false)}
         />
