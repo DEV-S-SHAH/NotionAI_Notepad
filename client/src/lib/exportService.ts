@@ -10,7 +10,7 @@ import { noteTitle } from "@/lib/noteTitle";
  * Export note as Markdown
  */
 export function exportAsMarkdown(note: Note): string {
-  return `# ${note.title}\n\n${note.content}\n\n---\n\nCreated: ${new Date(note.createdAt).toLocaleString()}\nUpdated: ${new Date(note.updatedAt).toLocaleString()}\nTags: ${note.tags.join(", ") || "None"}`;
+  return `# ${noteTitle(note.title)}\n\n${note.content}\n\n---\n\nCreated: ${new Date(note.createdAt).toLocaleString()}\nUpdated: ${new Date(note.updatedAt).toLocaleString()}\nTags: ${note.tags.join(", ") || "None"}`;
 }
 
 /**
@@ -24,7 +24,8 @@ export function exportNotesAsMarkdown(notes: Note[]): string {
  * Export note as plain text
  */
 export function exportAsPlainText(note: Note): string {
-  return `${note.title}\n${"=".repeat(note.title.length)}\n\n${note.content}\n\n---\n\nCreated: ${new Date(note.createdAt).toLocaleString()}\nUpdated: ${new Date(note.updatedAt).toLocaleString()}\nTags: ${note.tags.join(", ") || "None"}`;
+  const title = noteTitle(note.title);
+  return `${title}\n${"=".repeat(title.length)}\n\n${note.content}\n\n---\n\nCreated: ${new Date(note.createdAt).toLocaleString()}\nUpdated: ${new Date(note.updatedAt).toLocaleString()}\nTags: ${note.tags.join(", ") || "None"}`;
 }
 
 /**
@@ -38,7 +39,7 @@ export function exportNotesAsPlainText(notes: Note[]): string {
  * Export note as HTML
  */
 export function exportAsHTML(note: Note): string {
-  const escapedTitle = escapeHTML(note.title);
+  const escapedTitle = escapeHTML(noteTitle(note.title));
   const escapedContent = escapeHTML(note.content);
   const createdDate = new Date(note.createdAt).toLocaleString();
   const updatedDate = new Date(note.updatedAt).toLocaleString();

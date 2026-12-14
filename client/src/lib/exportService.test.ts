@@ -398,3 +398,35 @@ describe("exportFilename", () => {
     );
   });
 });
+
+describe("an untitled note's text exports", () => {
+  const base: Note = {
+    id: "n",
+    title: "",
+    content: "body",
+    folderId: "f",
+    tags: [],
+    createdAt: 1,
+    updatedAt: 2,
+    isEncrypted: false,
+  };
+
+  it("names a blank title Untitled in Markdown, text and HTML", () => {
+    for (const title of ["", "   "]) {
+      const note = { ...base, title };
+      expect(exportAsMarkdown(note).startsWith("# Untitled\n")).toBe(true);
+      expect(exportAsPlainText(note).startsWith("Untitled\n========\n")).toBe(
+        true
+      );
+      const html = exportAsHTML(note);
+      expect(html).toContain("<title>Untitled</title>");
+      expect(html).toContain("<h1>Untitled</h1>");
+    }
+  });
+
+  it("leaves a real title as it was", () => {
+    const note = { ...base, title: "Plan" };
+    expect(exportAsMarkdown(note).startsWith("# Plan\n")).toBe(true);
+    expect(exportAsPlainText(note).startsWith("Plan\n====\n")).toBe(true);
+  });
+});
