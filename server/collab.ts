@@ -9,6 +9,7 @@
 
 import { randomBytes } from "crypto";
 import { emitAccessChanged } from "./accessEvents";
+import { waitMinutes } from "./_core/retryText";
 import * as db from "./db";
 import { appUrl, isEmailConfigured, sendEmail } from "./email";
 import { inviteLimiter } from "./rateLimit";
@@ -197,7 +198,7 @@ export async function inviteCollaborator(input: {
   if (!attempt.allowed) {
     throw new CollabError(
       "rate_limited",
-      `Too many invitations. Try again in ${Math.ceil(attempt.retryAfterMs / 60000)} minutes.`
+      `Too many invitations. Try again in ${waitMinutes(attempt.retryAfterMs)}.`
     );
   }
 

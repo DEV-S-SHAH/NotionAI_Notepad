@@ -15,6 +15,7 @@
  * configured, and leaves recordings sitting in a bucket.
  */
 
+import { waitMinutes } from "./_core/retryText";
 import { transcribeAudio } from "./_core/voiceTranscription";
 import { voiceTranscribeLimiter } from "./rateLimit";
 
@@ -53,7 +54,7 @@ export async function transcribeMemo(
   const limit = await voiceTranscribeLimiter.check(`voice:${userId}`);
   if (!limit.allowed) {
     throw new VoiceMemoError(
-      `Too many transcriptions. Try again in ${Math.ceil(limit.retryAfterMs / 60000)} minutes.`,
+      `Too many transcriptions. Try again in ${waitMinutes(limit.retryAfterMs)}.`,
       "rate_limited",
       limit.retryAfterMs
     );

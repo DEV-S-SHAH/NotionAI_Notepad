@@ -15,6 +15,7 @@
 
 import { z } from "zod";
 import { invokeLLM } from "./_core/llm";
+import { waitMinutes } from "./_core/retryText";
 import { aiAssistLimiter } from "./rateLimit";
 
 export class AiAssistError extends Error {
@@ -194,7 +195,7 @@ export async function runAssist(
   const limit = await aiAssistLimiter.check(`ai-assist:${userId}`);
   if (!limit.allowed) {
     throw new AiAssistError(
-      `Too many AI requests. Try again in ${Math.ceil(limit.retryAfterMs / 60000)} minutes.`,
+      `Too many AI requests. Try again in ${waitMinutes(limit.retryAfterMs)}.`,
       "rate_limited",
       limit.retryAfterMs
     );

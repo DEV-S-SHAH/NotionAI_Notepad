@@ -18,6 +18,7 @@
  */
 
 import { createHash, randomBytes, randomUUID } from "crypto";
+import { waitMinutes } from "./_core/retryText";
 import * as db from "./db";
 import { appUrl, isEmailConfigured, sendEmail } from "./email";
 import {
@@ -122,7 +123,7 @@ async function limit(
   if (result.allowed) return;
 
   throw new EmailAuthError(
-    `Too many attempts. Try again in ${Math.ceil((result.retryAfterMs ?? 60000) / 60000)} minutes.`,
+    `Too many attempts. Try again in ${waitMinutes(result.retryAfterMs ?? 60000)}.`,
     "rate_limited"
   );
 }
