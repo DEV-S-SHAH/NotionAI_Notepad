@@ -379,9 +379,9 @@ describe("the copy kept from a conflict", () => {
 
   it("says what it is and when, so two conflicts do not collide", () => {
     expect(
-      conflictCopy(conflict, Date.UTC(2026, 8, 15, 14, 30), "x").title
+      conflictCopy(conflict, new Date(2026, 8, 15, 14, 30).getTime(), "x").title
     ).toBe("Meeting (conflicting copy 2026-09-15 14:30)");
-    expect(conflictCopyTitle("", Date.UTC(2026, 8, 15, 14, 30))).toBe(
+    expect(conflictCopyTitle("", new Date(2026, 8, 15, 14, 30).getTime())).toBe(
       "Untitled (conflicting copy 2026-09-15 14:30)"
     );
   });

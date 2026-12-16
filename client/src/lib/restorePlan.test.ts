@@ -228,7 +228,10 @@ describe("keeping the version a restore displaces", () => {
 
   it("says what it is and when", () => {
     expect(
-      displacedCopyTitle("Quarterly plan", Date.UTC(2026, 8, 22, 14, 30))
+      displacedCopyTitle(
+        "Quarterly plan",
+        new Date(2026, 8, 22, 14, 30).getTime()
+      )
     ).toBe("Quarterly plan (before restore 2026-09-22 14:30)");
   });
 
@@ -237,8 +240,14 @@ describe("keeping the version a restore displaces", () => {
   });
 
   it("gives two restores of one note two different titles", () => {
-    const first = displacedCopyTitle("Note", Date.UTC(2026, 8, 22, 14, 30));
-    const second = displacedCopyTitle("Note", Date.UTC(2026, 8, 22, 15, 45));
+    const first = displacedCopyTitle(
+      "Note",
+      new Date(2026, 8, 22, 14, 30).getTime()
+    );
+    const second = displacedCopyTitle(
+      "Note",
+      new Date(2026, 8, 22, 15, 45).getTime()
+    );
 
     expect(first).not.toBe(second);
   });
