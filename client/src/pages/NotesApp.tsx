@@ -88,6 +88,7 @@ import {
   decryptBackup,
   previewRestore,
   verifyBackup,
+  restoreSummary,
   type BackupArchive,
   type RestorePreview,
 } from "@/lib/cloudBackup";
@@ -481,17 +482,7 @@ export default function NotesApp() {
       const restored = await restoreFromArchive(pendingRestore.archive);
       setPendingRestore(null);
 
-      const kept = restored.displaced
-        ? `, keeping ${restored.displaced} newer ${
-            restored.displaced === 1 ? "note" : "notes"
-          } alongside`
-        : "";
-      const keptBin = restored.deletedDisplaced
-        ? `, keeping ${restored.deletedDisplaced} newer deleted ${
-            restored.deletedDisplaced === 1 ? "note" : "notes"
-          } in the bin`
-        : "";
-      toast.success(`Restored ${restored.notes} notes${kept}${keptBin}`);
+      toast.success(restoreSummary(restored));
     } catch {
       toast.error("Restore failed");
     } finally {

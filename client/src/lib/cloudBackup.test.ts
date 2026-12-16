@@ -5,6 +5,7 @@ import {
   encryptBackup,
   formatBackupSize,
   restoreArchive,
+  restoreSummary,
 } from "./cloudBackup";
 import {
   getOrCreateEncryptionKey,
@@ -472,5 +473,30 @@ describe("formatBackupSize", () => {
 
   it("handles zero", () => {
     expect(formatBackupSize(0)).toBe("0 B");
+  });
+});
+
+describe("restoreSummary", () => {
+  const none = {
+    notes: 0,
+    folders: 0,
+    versions: 0,
+    deletedNotes: 0,
+    displaced: 0,
+    deletedDisplaced: 0,
+  };
+
+  it("says 1 note, not 1 notes", () => {
+    expect(restoreSummary({ ...none, notes: 1 })).toBe("Restored 1 note");
+    expect(restoreSummary({ ...none, notes: 0 })).toBe("Restored 0 notes");
+    expect(restoreSummary({ ...none, notes: 2 })).toBe("Restored 2 notes");
+  });
+
+  it("names the newer notes it kept, in the singular or plural", () => {
+    expect(
+      restoreSummary({ ...none, notes: 3, displaced: 1, deletedDisplaced: 2 })
+    ).toBe(
+      "Restored 3 notes, keeping 1 newer note alongside, keeping 2 newer deleted notes in the bin"
+    );
   });
 });
