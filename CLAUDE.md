@@ -601,6 +601,8 @@ pnpm db:push
 
 - **A size just under a megabyte reads "1.0 MB", not "1024.0 KB" (`formatBackupSize` in `lib/cloudBackup.ts`).** The unit was chosen on the raw byte count and the number rounded afterwards, so anything from 1,048,525 to 1,048,575 bytes printed `1024.0 KB` in the backup list. The KB branch now applies only when the rounded figure is still under 1024. `cloudBackup.test.ts` checks `1024 * 1024 - 1` and fails on the old code. Not seen in a browser.
 
+- **A rate-limit message says "1 minute", never "1 minutes" (`waitMinutes` in `server/_core/retryText.ts`).** Nine messages across `aiAssist`, `chat`, `collab`, `emailAuth`, `routers` (backups), `templateDrafting`, `twoFactor` (two) and `voiceMemo` built `Try again in ${Math.ceil(retryAfterMs / 60000)} minutes.` inline, and the ceiling gives 1 for any wait of a minute or less, which is the common case near the end of a lockout. They all go through `waitMinutes` now, which also never says 0. `retryText.test.ts` pins 1, 0 and 60000 ms as "1 minute" and rounding up beyond; it checks the helper only, so a call site added later with the inline form is not caught. The server suite passes (2271) and `pnpm check` is clean; the call sites were changed by a scripted substitution and read in the diff, not each exercised. Found by grepping for `${n} <unit>` literals on the server, after the client sweeps.
+
 ### Backend
 
 - All API endpoints are **tRPC procedures** defined in `server/routers.ts`.

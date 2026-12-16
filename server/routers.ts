@@ -1,6 +1,7 @@
 import { MAX_SYNC_PAYLOAD_CHARS } from "@shared/sync";
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
+import { waitMinutes } from "./_core/retryText";
 import { sdk } from "./_core/sdk";
 import { systemRouter } from "./_core/systemRouter";
 import { protectedProcedure, publicProcedure, router } from "./_core/trpc";
@@ -1329,7 +1330,7 @@ export const appRouter = router({
         if (!result.allowed) {
           throw new TRPCError({
             code: "TOO_MANY_REQUESTS",
-            message: `Too many backups. Try again in ${Math.ceil(result.retryAfterMs / 60000)} minutes.`,
+            message: `Too many backups. Try again in ${waitMinutes(result.retryAfterMs)}.`,
           });
         }
 

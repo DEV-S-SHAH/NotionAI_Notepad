@@ -36,6 +36,7 @@
 import { randomBytes } from "node:crypto";
 import { z } from "zod";
 import { CHAT_LIMITS, chatPayloadSize, type ChatTurn } from "@shared/chat";
+import { waitMinutes } from "./_core/retryText";
 import { invokeLLM, type Message } from "./_core/llm";
 import * as db from "./db";
 import { chatLimiter } from "./rateLimit";
@@ -234,7 +235,7 @@ export async function runChat(
   const limit = await chatLimiter.check(`ai-chat:${userId}`);
   if (!limit.allowed) {
     throw new ChatError(
-      `Too many chat messages. Try again in ${Math.ceil(limit.retryAfterMs / 60000)} minutes.`,
+      `Too many chat messages. Try again in ${waitMinutes(limit.retryAfterMs)}.`,
       "rate_limited",
       limit.retryAfterMs
     );

@@ -13,6 +13,7 @@
 
 import { extractPlaceholders, getTemplateById } from "@shared/templates";
 import { invokeLLM } from "./_core/llm";
+import { waitMinutes } from "./_core/retryText";
 import { aiDraftLimiter } from "./rateLimit";
 
 export class TemplateDraftError extends Error {
@@ -78,7 +79,7 @@ export async function draftBlanks(
   const limit = await aiDraftLimiter.check(`ai-draft:${userId}`);
   if (!limit.allowed) {
     throw new TemplateDraftError(
-      `Too many drafting requests. Try again in ${Math.ceil(limit.retryAfterMs / 60000)} minutes.`,
+      `Too many drafting requests. Try again in ${waitMinutes(limit.retryAfterMs)}.`,
       "rate_limited",
       limit.retryAfterMs
     );

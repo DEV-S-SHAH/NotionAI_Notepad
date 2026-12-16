@@ -18,6 +18,7 @@
  * locks people out of their own accounts when a QR code fails to scan.
  */
 
+import { waitMinutes } from "./_core/retryText";
 import * as db from "./db";
 import { twoFactorManageLimiter, twoFactorVerifyLimiter } from "./rateLimit";
 import {
@@ -297,7 +298,7 @@ async function limitVerification(userId: number): Promise<void> {
   if (result.allowed) return;
 
   throw new TwoFactorError(
-    `Too many attempts. Try again in ${Math.ceil(result.retryAfterMs / 60000)} minutes.`,
+    `Too many attempts. Try again in ${waitMinutes(result.retryAfterMs)}.`,
     "rate_limited",
     result.retryAfterMs
   );
@@ -308,7 +309,7 @@ async function limitManagement(userId: number): Promise<void> {
   if (result.allowed) return;
 
   throw new TwoFactorError(
-    `Too many attempts. Try again in ${Math.ceil(result.retryAfterMs / 60000)} minutes.`,
+    `Too many attempts. Try again in ${waitMinutes(result.retryAfterMs)}.`,
     "rate_limited",
     result.retryAfterMs
   );
