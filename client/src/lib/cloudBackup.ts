@@ -124,6 +124,20 @@ export interface RestoreResult {
   deletedDisplaced: number;
 }
 
+const noteCount = (n: number, word = "note") =>
+  `${n} ${word}${n === 1 ? "" : "s"}`;
+
+/** The toast text for a finished restore. */
+export function restoreSummary(r: RestoreResult): string {
+  const kept = r.displaced
+    ? `, keeping ${noteCount(r.displaced, "newer note")} alongside`
+    : "";
+  const keptBin = r.deletedDisplaced
+    ? `, keeping ${noteCount(r.deletedDisplaced, "newer deleted note")} in the bin`
+    : "";
+  return `Restored ${noteCount(r.notes)}${kept}${keptBin}`;
+}
+
 /**
  * Write a decrypted archive back into local storage.
  *
