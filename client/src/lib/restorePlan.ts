@@ -36,7 +36,7 @@
  */
 
 import { Note } from "./storage";
-import { noteTitle } from "./noteTitle";
+import { localStamp, noteTitle } from "./noteTitle";
 
 export type RestoreDisposition =
   /** Not in this browser at all — the restore brings it back. */
@@ -174,7 +174,7 @@ export function displacedCopy(local: Note, at: number, newId: string): Note {
 
 /** Says what it is and when, so two restores do not produce one title twice. */
 export function displacedCopyTitle(title: string, at: number): string {
-  const when = new Date(at).toISOString().slice(0, 16).replace("T", " ");
+  const when = localStamp(at);
   return `${noteTitle(title)} (before restore ${when})`;
 }
 
