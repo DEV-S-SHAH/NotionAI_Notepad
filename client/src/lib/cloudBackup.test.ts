@@ -473,6 +473,7 @@ describe("formatBackupSize", () => {
 
   it("handles zero", () => {
     expect(formatBackupSize(0)).toBe("0 B");
+    expect(formatBackupSize(1024 * 1024 - 1)).toBe("1.0 MB");
   });
 });
 

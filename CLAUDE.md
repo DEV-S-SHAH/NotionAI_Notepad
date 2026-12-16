@@ -599,6 +599,8 @@ pnpm db:push
 
 - **A restore says "Restored 1 note" for one note (`restoreSummary` in `lib/cloudBackup.ts`).** The toast after a cloud restore was built inline in `NotesApp.tsx` and printed `Restored ${restored.notes} notes` whatever the number, a restore of a single note read "1 notes", while the two clauses after it already branched on one. The message is one function now, with one pluralising helper for all three clauses, so the next clause cannot miss it. `cloudBackup.test.ts` pins "1 note", "0 notes", "2 notes" and the kept-notes wording; it fails without the helper. Found by grepping for `{count} <unit>` literals again after the editor-footer and chat-box fixes. Not seen in a browser.
 
+- **A size just under a megabyte reads "1.0 MB", not "1024.0 KB" (`formatBackupSize` in `lib/cloudBackup.ts`).** The unit was chosen on the raw byte count and the number rounded afterwards, so anything from 1,048,525 to 1,048,575 bytes printed `1024.0 KB` in the backup list. The KB branch now applies only when the rounded figure is still under 1024. `cloudBackup.test.ts` checks `1024 * 1024 - 1` and fails on the old code. Not seen in a browser.
+
 ### Backend
 
 - All API endpoints are **tRPC procedures** defined in `server/routers.ts`.
