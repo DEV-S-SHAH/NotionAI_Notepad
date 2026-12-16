@@ -1,0 +1,45 @@
+"""FastAPI entry point. Run from backend/:  uvicorn main:app --reload --port 8000"""
+
+import logging
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+
+from config.settings import get_settings
+from routes.chat import router as chat_router
+from services.ai_service import AIService
+
+settings = get_settings()
+
+logging.basicConfig(
+    level=settings.log_level.upper(),
+    format="%(asctime)s %(levelname)s %(name)s %(message)s",
+)
+# httpx logs full request URLs at INFO; keep the provider traffic out of the log.
+logging.getLogger("httpx").setLevel(logging.WARNING)
+logging.getLogger("httpcore").setLevel(logging.WARNING)
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    app.state.ai_service = AIService(settings)
+    yield
+    await app.state.ai_service.aclose()
+
+
+app = FastAPI(title="Chatbot API", lifespan=lifespan)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=settings.cors_origin_list,
+    allow_methods=["POST"],
+    allow_headers=["Content-Type"],
+)
+
+app.include_router(chat_router)
+
+
+@app.get("/health")
+async def health() -> dict[str, str]:
+    return {"status": "ok"}

@@ -1,0 +1,80 @@
+"""POST /api/chat: validates the request, calls the AI service, shapes the reply."""
+
+import logging
+import uuid
+from typing import Literal
+
+from fastapi import APIRouter, Depends, HTTPException, Request
+from pydantic import BaseModel, Field, field_validator
+
+from config.settings import Settings, get_settings
+from services.ai_service import AIService, AIServiceError, ChatMessage
+
+logger = logging.getLogger("chatbot.route")
+
+router = APIRouter(prefix="/api", tags=["chat"])
+
+
+class MessageIn(BaseModel):
+    # The system prompt is the server's to write, never the browser's.
+    role: Literal["user", "assistant"]
+    content: str
+
+    @field_validator("content")
+    @classmethod
+    def not_blank(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("content must not be blank")
+        return value
+
+
+class ChatRequest(BaseModel):
+    messages: list[MessageIn] = Field(min_length=1)
+
+    @field_validator("messages")
+    @classmethod
+    def ends_with_user(cls, value: list[MessageIn]) -> list[MessageIn]:
+        if value[-1].role != "user":
+            raise ValueError("the last message must come from the user")
+        return value
+
+
+class ChatResponse(BaseModel):
+    reply: str
+    model: str
+    request_id: str
+
+
+def get_ai_service(request: Request) -> AIService:
+    return request.app.state.ai_service
+
+
+@router.post("/chat", response_model=ChatResponse)
+async def chat(
+    body: ChatRequest,
+    settings: Settings = Depends(get_settings),
+    ai: AIService = Depends(get_ai_service),
+) -> ChatResponse:
+    request_id = uuid.uuid4().hex[:12]
+
+    if len(body.messages) > settings.chat_max_messages:
+        raise HTTPException(422, f"At most {settings.chat_max_messages} messages are accepted.")
+    if any(len(m.content) > settings.chat_max_message_chars for m in body.messages):
+        raise HTTPException(
+            422, f"Each message must be at most {settings.chat_max_message_chars} characters."
+        )
+
+    # Sizes only: message text is never logged.
+    logger.info(
+        "[%s] chat request messages=%d chars=%d",
+        request_id,
+        len(body.messages),
+        sum(len(m.content) for m in body.messages),
+    )
+
+    try:
+        result = await ai.chat([ChatMessage(m.role, m.content) for m in body.messages], request_id)
+    except AIServiceError as exc:
+        raise HTTPException(exc.status_code, exc.public_message) from exc
+
+    return ChatResponse(reply=result.content, model=result.model, request_id=request_id)
