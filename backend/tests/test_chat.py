@@ -5,9 +5,21 @@ from fastapi.testclient import TestClient
 from config.settings import Settings
 from main import app
 from services.ai_service import AIService
+from services.auth_service import AuthService
 from services.rate_limiter import RateLimiter
 
 SECRET = "nvapi-test-secret-value"
+
+
+AUTH_ME = {"result": {"data": {"json": {"id": 7, "name": "Ada"}}}}
+
+
+def auth_handler(request: httpx.Request) -> httpx.Response:
+    assert request.url.path == "/api/trpc/auth.me"
+    assert request.headers["cookie"].startswith("app_session_id=")
+    if request.headers["cookie"] == "app_session_id=good":
+        return httpx.Response(200, json=AUTH_ME)
+    return httpx.Response(200, json={"result": {"data": {"json": None}}})
 
 
 def make_client(handler):
@@ -15,6 +27,8 @@ def make_client(handler):
     with TestClient(app) as client:
         app.state.ai_service = AIService(settings, transport=httpx.MockTransport(handler))
         app.state.rate_limiter = RateLimiter(1000, 60)
+        app.state.auth_service = AuthService(settings, transport=httpx.MockTransport(auth_handler))
+        client.cookies.set("app_session_id", "good")
         yield client
 
 
@@ -109,3 +123,37 @@ def test_rejected_requests_still_count(monkeypatch):
         app.state.rate_limiter = RateLimiter(1, 60)
         assert post(c).status_code == 200
         assert c.post("/api/chat", json={}).status_code == 429  # limited before validation
+
+
+def test_requires_sign_in(client):
+    client.cookies.clear()
+    assert post(client).status_code == 401
+
+
+def test_rejects_signed_out_session(client):
+    client.cookies.clear()
+    client.cookies.set("app_session_id", "expired")
+    assert post(client).status_code == 401
+
+
+def test_auth_backend_down_is_503_not_401(client):
+    def boom(request):
+        raise httpx.ConnectError("down", request=request)
+
+    app.state.auth_service = AuthService(
+        Settings(nvidia_api_key=SECRET, _env_file=None), transport=httpx.MockTransport(boom)
+    )
+    assert post(client).status_code == 503
+
+
+def test_unauthenticated_request_never_reaches_provider():
+    hits = []
+
+    def provider(request):
+        hits.append(1)
+        return ok(request)
+
+    for c in make_client(provider):
+        c.cookies.clear()
+        post(c)
+    assert hits == []

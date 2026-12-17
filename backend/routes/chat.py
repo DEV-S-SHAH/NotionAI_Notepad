@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field, field_validator
 
 from config.settings import Settings, get_settings
 from services.ai_service import AIService, AIServiceError, ChatMessage
+from services.auth_service import AuthService, AuthUnavailable, AuthUser
 from services.rate_limiter import RateLimiter
 
 logger = logging.getLogger("chatbot.route")
@@ -64,7 +65,23 @@ def enforce_rate_limit(request: Request) -> None:
         )
 
 
-@router.post("/chat", response_model=ChatResponse, dependencies=[Depends(enforce_rate_limit)])
+async def require_user(request: Request, settings: Settings = Depends(get_settings)) -> AuthUser:
+    auth: AuthService = request.app.state.auth_service
+    try:
+        user = await auth.get_user(request.cookies.get(settings.session_cookie_name))
+    except AuthUnavailable:
+        raise HTTPException(503, "Sign-in could not be checked. Please try again.")
+    if user is None:
+        raise HTTPException(401, "Sign in to use the chatbot.")
+    return user
+
+
+# Order matters: the limit runs first so unauthenticated floods cannot reach the auth backend.
+@router.post(
+    "/chat",
+    response_model=ChatResponse,
+    dependencies=[Depends(enforce_rate_limit), Depends(require_user)],
+)
 async def chat(
     body: ChatRequest,
     settings: Settings = Depends(get_settings),

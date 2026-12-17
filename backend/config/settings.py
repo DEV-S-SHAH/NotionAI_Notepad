@@ -38,6 +38,11 @@ class Settings(BaseSettings):
     chat_max_messages: int = Field(default=20, ge=1)
     chat_max_message_chars: int = Field(default=4000, ge=1)
 
+    # The Node app that owns sign-in. Sessions are checked by asking it.
+    auth_api_url: str = "http://localhost:5000"
+    auth_timeout: float = Field(default=5.0, gt=0)
+    session_cookie_name: str = "app_session_id"
+
     # Per client address, on POST /api/chat.
     chat_rate_limit_requests: int = Field(default=10, ge=1)
     chat_rate_limit_window_seconds: float = Field(default=60.0, gt=0)

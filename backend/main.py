@@ -9,6 +9,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from config.settings import get_settings
 from routes.chat import router as chat_router
 from services.ai_service import AIService
+from services.auth_service import AuthService
 from services.rate_limiter import RateLimiter
 
 settings = get_settings()
@@ -25,11 +26,13 @@ logging.getLogger("httpcore").setLevel(logging.WARNING)
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     app.state.ai_service = AIService(settings)
+    app.state.auth_service = AuthService(settings)
     app.state.rate_limiter = RateLimiter(
         settings.chat_rate_limit_requests, settings.chat_rate_limit_window_seconds
     )
     yield
     await app.state.ai_service.aclose()
+    await app.state.auth_service.aclose()
 
 
 app = FastAPI(title="Chatbot API", lifespan=lifespan)
@@ -37,6 +40,7 @@ app = FastAPI(title="Chatbot API", lifespan=lifespan)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origin_list,
+    allow_credentials=True,  # the session cookie; origins above are explicit, never "*"
     allow_methods=["POST"],
     allow_headers=["Content-Type"],
 )
