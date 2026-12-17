@@ -46,3 +46,18 @@ Roles are `user` and `assistant` only; the last message must be `user`.
 ```bash
 cd backend && python -m pytest
 ```
+
+## Connecting the chat box
+
+The chat box uses its built-in tRPC chat unless `VITE_CHAT_API_URL` is set at
+build time. When set, turns go to `POST /api/chat` here instead, with the
+assistant's actions (`summarize`, `rewrite`, ...) and the open note as context;
+the "Save this chat" switch and saved-chat list are hidden because this service
+keeps no database.
+
+- Same origin (recommended): `VITE_CHAT_API_URL=/` and route `/api/chat` to this
+  service in the reverse proxy (see the commented block in `deploy/nginx/notepad.conf`).
+- Another origin (for example local development): `VITE_CHAT_API_URL=http://localhost:8000`,
+  set `CHAT_API_ORIGIN=http://localhost:8000` on the Node app so its CSP allows the call,
+  and list the frontend's origin in `CORS_ORIGINS` here. Cookies are shared across ports
+  on the same host, so the sign-in session carries over.

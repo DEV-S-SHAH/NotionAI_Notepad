@@ -39,6 +39,24 @@ const GOOGLE_SCRIPTS = ["https://www.google.com", "https://www.gstatic.com"];
 const GOOGLE_FONTS_CSS = "https://fonts.googleapis.com";
 const GOOGLE_FONTS_FILES = "https://fonts.gstatic.com";
 
+/**
+ * The one extra origin the chat box may call (the Python chat service), when it
+ * is not served from this origin. Read as a URL and reduced to its origin, so
+ * a path, a credential or junk in the variable cannot widen the policy.
+ */
+function chatApiOrigin(): string | null {
+  const raw = process.env.CHAT_API_ORIGIN?.trim();
+  if (!raw) return null;
+  try {
+    const url = new URL(raw);
+    return url.protocol === "http:" || url.protocol === "https:"
+      ? url.origin
+      : null;
+  } catch {
+    return null;
+  }
+}
+
 function contentSecurityPolicy(isDevelopment: boolean): string {
   const directives: Record<string, string[]> = {
     "default-src": ["'self'"],
@@ -67,6 +85,9 @@ function contentSecurityPolicy(isDevelopment: boolean): string {
     "worker-src": ["'self'", "blob:"],
     "manifest-src": ["'self'"],
   };
+
+  const chatOrigin = chatApiOrigin();
+  if (chatOrigin) directives["connect-src"].push(chatOrigin);
 
   if (isDevelopment) {
     // Vite's dev client is injected inline and connects over a WebSocket, and

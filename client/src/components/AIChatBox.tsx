@@ -38,10 +38,14 @@ import {
 import { useAuth } from "@/_core/hooks/useAuth";
 import { trpc } from "@/lib/trpc";
 import { createInFlight } from "@/lib/inFlight";
+import { isChatApiConfigured, sendChatViaApi } from "@/lib/chatApi";
 import { copyToClipboard } from "@/lib/clipboard";
 import { toast } from "sonner";
 
 const SAVE_CHATS_KEY = "ai-chat-save";
+
+/** Chat turns go to the Python service, which stores nothing, when it is configured. */
+const viaChatApi = isChatApiConfigured();
 
 /**
  * The assistant's operations, as the chat box offers them.
@@ -123,7 +127,7 @@ export function AIChatBox({
    * nobody was told about. Kept per device, like the theme.
    */
   const [saving, setSaving] = useState(
-    () => getStored(SAVE_CHATS_KEY) !== "off"
+    () => !viaChatApi && getStored(SAVE_CHATS_KEY) !== "off"
   );
   const [renaming, setRenaming] = useState<string | null>(null);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
@@ -167,7 +171,7 @@ export function AIChatBox({
 
   const conversations = trpc.ai.chatConversations.useQuery(undefined, {
     retry: false,
-    enabled: isAuthenticated,
+    enabled: isAuthenticated && !viaChatApi,
   });
   const rename = trpc.ai.renameChat.useMutation();
   const remove = trpc.ai.deleteChat.useMutation();
@@ -191,7 +195,8 @@ export function AIChatBox({
   }, [messages, generating]);
 
   useEffect(() => {
-    setStored(SAVE_CHATS_KEY, saving ? "on" : "off");
+    // The saved-chats choice is the person's, not something this mode forces.
+    if (!viaChatApi) setStored(SAVE_CHATS_KEY, saving ? "on" : "off");
   }, [saving]);
 
   // Closing the note, or the panel, should not leave a request running against
@@ -344,19 +349,31 @@ export function AIChatBox({
       setGenerating(true);
 
       try {
-        const result = await utils.client.ai.chat.mutate(
-          {
-            message,
-            action,
-            // A saved conversation carries its own past; the server reads it
-            // and refuses a request that sends both.
-            history: conversationId ? [] : history,
-            noteContext: attachesNote ? note : undefined,
-            conversationId: conversationId ?? undefined,
-            save: saving,
-          },
-          { signal: attempt.signal }
-        );
+        const result = viaChatApi
+          ? {
+              ...(await sendChatViaApi(
+                {
+                  messages: [...history, { role: "user", content: message }],
+                  action,
+                  noteContext: attachesNote ? note : undefined,
+                },
+                attempt.signal
+              )),
+              conversationId: null,
+            }
+          : await utils.client.ai.chat.mutate(
+              {
+                message,
+                action,
+                // A saved conversation carries its own past; the server reads it
+                // and refuses a request that sends both.
+                history: conversationId ? [] : history,
+                noteContext: attachesNote ? note : undefined,
+                conversationId: conversationId ?? undefined,
+                save: saving,
+              },
+              { signal: attempt.signal }
+            );
 
         // Only the turn still being waited on may write to the box. Anything
         // else — a reply arriving after Stop, after New chat, after another
@@ -788,15 +805,17 @@ export function AIChatBox({
                       </span>
                     )}
 
-                    <label className="flex items-center gap-2 text-xs text-muted-foreground cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={saving}
-                        onChange={e => setSavingChoice(e.target.checked)}
-                        className="accent-accent"
-                      />
-                      Save this chat
-                    </label>
+                    {!viaChatApi && (
+                      <label className="flex items-center gap-2 text-xs text-muted-foreground cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={saving}
+                          onChange={e => setSavingChoice(e.target.checked)}
+                          className="accent-accent"
+                        />
+                        Save this chat
+                      </label>
+                    )}
                   </div>
 
                   <button

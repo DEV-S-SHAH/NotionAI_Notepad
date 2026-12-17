@@ -11,6 +11,7 @@
  * same ones.
  */
 
+import { ChatApiError } from "./chatApi";
 import { TRPCClientError } from "@trpc/client";
 import { CHAT_LIMITS, chatPayloadSize, type ChatTurn } from "@shared/chat";
 
@@ -127,6 +128,8 @@ export function actionSubject(
  * a cancelled request, and a network that never reached it.
  */
 export function failureMessage(error: unknown): string {
+  if (error instanceof ChatApiError) return error.message;
+
   if (error instanceof Error && error.name === "AbortError") {
     return "Stopped.";
   }

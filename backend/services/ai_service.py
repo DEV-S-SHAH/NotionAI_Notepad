@@ -74,11 +74,16 @@ class AIService:
     async def aclose(self) -> None:
         await self._client.aclose()
 
-    async def chat(self, messages: list[ChatMessage], request_id: str) -> ChatResult:
+    async def chat(
+        self, messages: list[ChatMessage], request_id: str, system_prompt: str | None = None
+    ) -> ChatResult:
         s = self._settings
+        wire = [{"role": m.role, "content": m.content} for m in messages]
+        if system_prompt:
+            wire.insert(0, {"role": "system", "content": system_prompt})
         payload = {
             "model": s.ai_model,
-            "messages": [{"role": m.role, "content": m.content} for m in messages],
+            "messages": wire,
             "temperature": s.ai_temperature,
             "top_p": s.ai_top_p,
             "max_tokens": s.ai_max_tokens,

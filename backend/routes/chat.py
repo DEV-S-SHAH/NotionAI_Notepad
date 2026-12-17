@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field, field_validator
 
 from config.settings import Settings, get_settings
 from services.ai_service import AIService, AIServiceError, ChatMessage
+from services.prompts import ChatAction, build_system_prompt
 from services.auth_service import AuthService, AuthUnavailable, AuthUser
 from services.rate_limiter import RateLimiter
 
@@ -32,6 +33,10 @@ class MessageIn(BaseModel):
 
 class ChatRequest(BaseModel):
     messages: list[MessageIn] = Field(min_length=1)
+    # Named, not written: the instruction behind it stays on the server.
+    action: ChatAction = "ask"
+    # The open note, offered as reference material.
+    note_context: str | None = None
 
     @field_validator("messages")
     @classmethod
@@ -104,6 +109,12 @@ async def chat(
             422, f"Each message must be at most {settings.chat_max_message_chars} characters."
         )
 
+    note = (body.note_context or "").strip()
+    if len(note) > settings.chat_max_note_chars:
+        raise HTTPException(422, f"The note context must be at most {settings.chat_max_note_chars} characters.")
+    if sum(len(m.content) for m in body.messages) + len(note) > settings.chat_max_total_chars:
+        raise HTTPException(422, "This conversation and the note together are too long.")
+
     # Sizes only: message text is never logged.
     logger.info(
         "[%s] chat request messages=%d chars=%d",
@@ -113,7 +124,11 @@ async def chat(
     )
 
     try:
-        result = await ai.chat([ChatMessage(m.role, m.content) for m in body.messages], request_id)
+        result = await ai.chat(
+            [ChatMessage(m.role, m.content) for m in body.messages],
+            request_id,
+            system_prompt=build_system_prompt(body.action, note or None),
+        )
     except AIServiceError as exc:
         raise HTTPException(exc.status_code, exc.public_message) from exc
 
