@@ -190,6 +190,7 @@ class ChatStream:
     async def deltas(self) -> AsyncIterator[str]:
         started = time.monotonic()
         emitted = 0
+        completed = False
         try:
             async for line in self._response.aiter_lines():
                 if time.monotonic() - started > self._max_seconds:
@@ -214,6 +215,7 @@ class ChatStream:
                 if delta:
                     emitted += len(delta)
                     yield delta
+            completed = True
         except httpx.TimeoutException as exc:
             logger.warning("[%s] stream stalled", self._request_id)
             raise AIServiceTimeout() from exc
@@ -221,6 +223,11 @@ class ChatStream:
             logger.error("[%s] stream broke: %s", self._request_id, type(exc).__name__)
             raise AIServiceUnavailable() from exc
         finally:
+            if not completed:
+                # The caller stopped reading (the browser's Stop, a closed tab) or
+                # the stream failed: closing the response below is what ends the
+                # provider's generation instead of letting it run on unread.
+                logger.info("[%s] stream closed early after %d chars", self._request_id, emitted)
             await self.aclose()
 
         if emitted == 0:
