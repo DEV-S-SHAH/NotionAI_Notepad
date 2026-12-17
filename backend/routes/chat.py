@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field, field_validator
 
 from config.settings import Settings, get_settings
 from services.ai_service import AIService, AIServiceError, ChatMessage
+from services.rate_limiter import RateLimiter
 
 logger = logging.getLogger("chatbot.route")
 
@@ -49,7 +50,21 @@ def get_ai_service(request: Request) -> AIService:
     return request.app.state.ai_service
 
 
-@router.post("/chat", response_model=ChatResponse)
+def enforce_rate_limit(request: Request) -> None:
+    limiter: RateLimiter = request.app.state.rate_limiter
+    # The socket peer, not X-Forwarded-For (a caller could forge that). Behind a
+    # reverse proxy this is the proxy's address, so everyone shares one bucket;
+    # run uvicorn with --proxy-headers and --forwarded-allow-ips set to your proxy.
+    client = request.client.host if request.client else "unknown"
+    wait = limiter.check(client)
+    if wait > 0:
+        logger.warning("rate limit hit")
+        raise HTTPException(
+            429, "Too many requests. Please slow down.", headers={"Retry-After": str(int(wait) + 1)}
+        )
+
+
+@router.post("/chat", response_model=ChatResponse, dependencies=[Depends(enforce_rate_limit)])
 async def chat(
     body: ChatRequest,
     settings: Settings = Depends(get_settings),

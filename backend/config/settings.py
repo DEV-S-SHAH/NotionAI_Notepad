@@ -38,6 +38,10 @@ class Settings(BaseSettings):
     chat_max_messages: int = Field(default=20, ge=1)
     chat_max_message_chars: int = Field(default=4000, ge=1)
 
+    # Per client address, on POST /api/chat.
+    chat_rate_limit_requests: int = Field(default=10, ge=1)
+    chat_rate_limit_window_seconds: float = Field(default=60.0, gt=0)
+
     # Comma-separated origins allowed to call this API from a browser.
     cors_origins: str = "http://localhost:5173,http://localhost:5000"
 

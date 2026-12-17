@@ -9,6 +9,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from config.settings import get_settings
 from routes.chat import router as chat_router
 from services.ai_service import AIService
+from services.rate_limiter import RateLimiter
 
 settings = get_settings()
 
@@ -24,6 +25,9 @@ logging.getLogger("httpcore").setLevel(logging.WARNING)
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     app.state.ai_service = AIService(settings)
+    app.state.rate_limiter = RateLimiter(
+        settings.chat_rate_limit_requests, settings.chat_rate_limit_window_seconds
+    )
     yield
     await app.state.ai_service.aclose()
 

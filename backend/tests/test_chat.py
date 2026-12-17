@@ -5,6 +5,7 @@ from fastapi.testclient import TestClient
 from config.settings import Settings
 from main import app
 from services.ai_service import AIService
+from services.rate_limiter import RateLimiter
 
 SECRET = "nvapi-test-secret-value"
 
@@ -13,6 +14,7 @@ def make_client(handler):
     settings = Settings(nvidia_api_key=SECRET, _env_file=None)
     with TestClient(app) as client:
         app.state.ai_service = AIService(settings, transport=httpx.MockTransport(handler))
+        app.state.rate_limiter = RateLimiter(1000, 60)
         yield client
 
 
@@ -84,3 +86,26 @@ def test_logs_never_contain_message_or_key(caplog):
         post(c, content="my private diary entry")
     assert "private diary" not in caplog.text
     assert SECRET not in caplog.text
+
+
+def test_rate_limit_blocks_then_recovers(monkeypatch):
+    import services.rate_limiter as rl
+
+    now = [1000.0]
+    monkeypatch.setattr(rl.time, "monotonic", lambda: now[0])
+    for c in make_client(ok):
+        app.state.rate_limiter = RateLimiter(2, 60)
+        assert post(c).status_code == 200
+        assert post(c).status_code == 200
+        r = post(c)
+        assert r.status_code == 429
+        assert int(r.headers["retry-after"]) >= 1
+        now[0] += 61
+        assert post(c).status_code == 200
+
+
+def test_rejected_requests_still_count(monkeypatch):
+    for c in make_client(ok):
+        app.state.rate_limiter = RateLimiter(1, 60)
+        assert post(c).status_code == 200
+        assert c.post("/api/chat", json={}).status_code == 429  # limited before validation
