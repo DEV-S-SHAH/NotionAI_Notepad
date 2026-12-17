@@ -31,6 +31,7 @@ type Checked = Pick<typeof ENV, "databaseUrl" | "appId" | "cookieSecret"> &
       | "publicOrigin"
       | "publicOriginVar"
       | "demoLimitSalt"
+      | "chatServiceSecret"
       | "s3Bucket"
       | "s3Region"
       | "s3Endpoint"
@@ -865,6 +866,33 @@ export function demoSaltWarnings(salt: string, hasDatabase: boolean): string[] {
     );
   }
   return warnings;
+}
+
+/**
+ * `CHAT_SERVICE_SECRET` is the only thing that lets the Python chat service
+ * write into a person's saved chats, so a short or guessable one is a way for
+ * anyone who finds it to write turns into any account's history. The route
+ * itself refuses a secret under the minimum length (it answers 404 as if it
+ * were not there), which is what the first warning says; a long but guessable
+ * one is accepted by the route and is what the second is for. Unset is the
+ * supported off switch.
+ */
+export function chatServiceSecretWarnings(secret: string): string[] {
+  const value = secret.trim();
+  if (value === "") return [];
+
+  if (value.length < MIN_SECRET_LENGTH) {
+    return [
+      `CHAT_SERVICE_SECRET is only ${value.length} characters long, so /api/internal/chat-turns stays switched off and the chat service cannot save chats. Use at least ${MIN_SECRET_LENGTH} random characters, for example \`openssl rand -hex 32\`, and set the same value in backend/.env.`,
+    ];
+  }
+
+  const weaknesses = secretWeaknesses(value);
+  return weaknesses.length === 0
+    ? []
+    : [
+        `CHAT_SERVICE_SECRET looks guessable: it ${weaknesses.join(" and ")}. Whoever has it can write turns into any account's saved chats. Use something random, for example \`openssl rand -hex 32\`.`,
+      ];
 }
 
 // Cloud backup is on exactly when S3_BUCKET is non-empty, and everything else
@@ -3325,6 +3353,10 @@ export function configWarnings(env: Checked = ENV): string[] {
 
   if (env.demoLimitSalt !== undefined) {
     warnings.push(...demoSaltWarnings(env.demoLimitSalt, canSignIn));
+  }
+
+  if (env.chatServiceSecret !== undefined) {
+    warnings.push(...chatServiceSecretWarnings(env.chatServiceSecret));
   }
 
   const badOrigin =

@@ -23,6 +23,12 @@ POST /api/chat
 ```
 
 Reply: `{"reply": "...", "model": "...", "request_id": "..."}`.
+
+Add `"stream": true` to get the reply as server-sent events instead, one JSON object per
+`data:` line: `{"delta": "text"}` as it is written, then `{"done": true, "model": ..., "request_id": ...}`.
+Errors before the first byte keep their HTTP status (table below). One that happens after it
+arrives as `{"error": "..."}` and no `done`, because the status line has already gone out.
+Closing the connection stops the generation. The chat box always streams.
 Roles are `user` and `assistant` only; the last message must be `user`.
 
 | Status | Meaning |
@@ -52,12 +58,35 @@ cd backend && python -m pytest
 The chat box uses its built-in tRPC chat unless `VITE_CHAT_API_URL` is set at
 build time. When set, turns go to `POST /api/chat` here instead, with the
 assistant's actions (`summarize`, `rewrite`, ...) and the open note as context;
-the "Save this chat" switch and saved-chat list are hidden because this service
-keeps no database.
+the "Save this chat" switch and the saved-chat list keep working (see below).
 
-- Same origin (recommended): `VITE_CHAT_API_URL=/` and route `/api/chat` to this
-  service in the reverse proxy (see the commented block in `deploy/nginx/notepad.conf`).
+- Same origin (recommended): `VITE_CHAT_API_URL=/`. `deploy/nginx/notepad.conf` routes
+  `/api/chat` to this service (an exact match; every other `/api` path still reaches the
+  Node app). Run the service on loopback with
+  `uvicorn main:app --host 127.0.0.1 --port 8000 --proxy-headers --forwarded-allow-ips=127.0.0.1`
+  so the per-address limit sees real client addresses, and set `AUTH_API_URL` to the Node
+  app's address (`http://127.0.0.1:3000` in that config).
 - Another origin (for example local development): `VITE_CHAT_API_URL=http://localhost:8000`,
   set `CHAT_API_ORIGIN=http://localhost:8000` on the Node app so its CSP allows the call,
   and list the frontend's origin in `CORS_ORIGINS` here. Cookies are shared across ports
   on the same host, so the sign-in session carries over.
+
+## Saved chats
+
+This service has no database. With `"save": true` (and `"conversation_id"` when continuing a
+saved chat) it hands each finished exchange to the Node app, which stores it in the same tables
+the built-in chat uses, so a chat looks the same whichever backend wrote it. The reply's
+`conversation_id` (in the `done` event when streaming) says where it landed, or `null` when
+nothing was kept.
+
+The assistant's words that get stored are the ones this service just received from the
+provider; the browser never sends text for storage. It needs one shared secret:
+
+```bash
+openssl rand -hex 32   # set the same value as CHAT_SERVICE_SECRET here and on the Node app
+```
+
+Without it, or with one under 32 characters, `/api/internal/chat-turns` does not exist on the
+Node app (404) and chats are simply not saved. The route is for this service only: it reaches
+the Node app directly through `AUTH_API_URL`, and `deploy/nginx` answers 404 for
+`/api/internal/` on the public address. A save that fails never loses the reply.

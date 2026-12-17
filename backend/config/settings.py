@@ -33,6 +33,8 @@ class Settings(BaseSettings):
     # Seconds. The connect timeout is short; the read timeout covers reasoning.
     ai_connect_timeout: float = Field(default=10.0, gt=0)
     ai_request_timeout: float = Field(default=60.0, gt=0)
+    # A streamed reply may run longer than one read, but not for ever.
+    ai_stream_max_seconds: float = Field(default=120.0, gt=0)
 
     # Input limits enforced before anything is sent to the provider.
     chat_max_messages: int = Field(default=20, ge=1)
@@ -44,6 +46,10 @@ class Settings(BaseSettings):
     auth_api_url: str = "http://localhost:5000"
     auth_timeout: float = Field(default=5.0, gt=0)
     session_cookie_name: str = "app_session_id"
+
+    # Shared with the Node app (CHAT_SERVICE_SECRET): lets this service hand it
+    # finished exchanges to save. Unset, or under 32 characters: nothing is saved.
+    chat_service_secret: SecretStr | None = None
 
     # Per signed-in user, on POST /api/chat. This is the limit that matters.
     chat_rate_limit_requests: int = Field(default=10, ge=1)

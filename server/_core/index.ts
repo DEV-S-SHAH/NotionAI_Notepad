@@ -5,6 +5,7 @@ import net from "net";
 import { createExpressMiddleware } from "@trpc/server/adapters/express";
 import { registerOAuthRoutes } from "./oauth";
 import { registerGoogleRoutes } from "../googleRoutes";
+import { registerChatStoreRoute } from "../chatStoreRoute";
 import {
   registerCollaborationServer,
   shutdownCollaboration,
@@ -86,6 +87,8 @@ async function startServer() {
   registerOAuthRoutes(app);
   // Google sign-in redirect endpoints under /api/auth/google/*
   registerGoogleRoutes(app);
+  // Saved chats from the Python chat service, under /api/internal/chat-turns
+  registerChatStoreRoute(app);
   // Real-time collaboration WebSocket under /api/collaborate
   registerCollaborationServer(server);
   // tRPC API

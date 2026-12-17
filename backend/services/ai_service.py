@@ -4,8 +4,10 @@ Routes depend on this class only, so swapping providers means changing this
 file. The API key is attached here and nowhere else.
 """
 
+import json
 import logging
 import time
+from collections.abc import AsyncIterator
 from dataclasses import dataclass
 
 import httpx
@@ -74,22 +76,38 @@ class AIService:
     async def aclose(self) -> None:
         await self._client.aclose()
 
-    async def chat(
-        self, messages: list[ChatMessage], request_id: str, system_prompt: str | None = None
-    ) -> ChatResult:
+    def _payload(
+        self, messages: list[ChatMessage], system_prompt: str | None, stream: bool
+    ) -> dict:
         s = self._settings
         wire = [{"role": m.role, "content": m.content} for m in messages]
         if system_prompt:
             wire.insert(0, {"role": "system", "content": system_prompt})
-        payload = {
+        return {
             "model": s.ai_model,
             "messages": wire,
             "temperature": s.ai_temperature,
             "top_p": s.ai_top_p,
             "max_tokens": s.ai_max_tokens,
             "reasoning_effort": s.ai_reasoning_effort,
-            "stream": False,
+            "stream": stream,
         }
+
+    @staticmethod
+    def _check_status(status: int) -> None:
+        if status in (401, 403):
+            raise AIServiceAuthError()
+        if status == 429:
+            raise AIServiceRateLimited()
+        if status >= 400:
+            # The provider's body is not logged: it can echo the prompt.
+            raise AIServiceError()
+
+    async def chat(
+        self, messages: list[ChatMessage], request_id: str, system_prompt: str | None = None
+    ) -> ChatResult:
+        s = self._settings
+        payload = self._payload(messages, system_prompt, stream=False)
 
         started = time.monotonic()
         try:
@@ -104,14 +122,7 @@ class AIService:
 
         elapsed = time.monotonic() - started
         logger.info("[%s] provider status=%s elapsed=%.2fs", request_id, response.status_code, elapsed)
-
-        if response.status_code in (401, 403):
-            raise AIServiceAuthError()
-        if response.status_code == 429:
-            raise AIServiceRateLimited()
-        if response.status_code >= 400:
-            # The provider's body is not logged: it can echo the prompt.
-            raise AIServiceError()
+        self._check_status(response.status_code)
 
         try:
             data = response.json()
@@ -126,3 +137,93 @@ class AIService:
             raise AIServiceError()
 
         return ChatResult(content=content, model=data.get("model", s.ai_model), usage=data.get("usage"))
+
+    async def open_stream(
+        self, messages: list[ChatMessage], request_id: str, system_prompt: str | None = None
+    ) -> "ChatStream":
+        """Send the request and return once the provider has answered with headers.
+
+        Errors a caller can still turn into an HTTP status (bad key, rate limit,
+        unreachable) are raised here, before any byte is streamed to the browser.
+        """
+        s = self._settings
+        request = self._client.build_request(
+            "POST",
+            s.nvidia_api_url,
+            json=self._payload(messages, system_prompt, stream=True),
+            headers={"Accept": "text/event-stream"},
+        )
+        started = time.monotonic()
+        try:
+            response = await self._client.send(request, stream=True)
+        except httpx.TimeoutException as exc:
+            logger.warning("[%s] provider timeout after %.1fs", request_id, time.monotonic() - started)
+            raise AIServiceTimeout() from exc
+        except httpx.HTTPError as exc:
+            logger.error("[%s] provider unreachable: %s", request_id, type(exc).__name__)
+            raise AIServiceUnavailable() from exc
+
+        logger.info(
+            "[%s] provider status=%s headers_after=%.2fs",
+            request_id, response.status_code, time.monotonic() - started,
+        )
+        try:
+            self._check_status(response.status_code)
+        except AIServiceError:
+            await response.aclose()
+            raise
+        return ChatStream(response, request_id, s.ai_model, s.ai_stream_max_seconds)
+
+
+class ChatStream:
+    """The provider's server-sent events, as text deltas."""
+
+    def __init__(self, response: httpx.Response, request_id: str, model: str, max_seconds: float):
+        self._response = response
+        self._request_id = request_id
+        self.model = model
+        self._max_seconds = max_seconds
+
+    async def aclose(self) -> None:
+        await self._response.aclose()
+
+    async def deltas(self) -> AsyncIterator[str]:
+        started = time.monotonic()
+        emitted = 0
+        try:
+            async for line in self._response.aiter_lines():
+                if time.monotonic() - started > self._max_seconds:
+                    logger.warning("[%s] stream exceeded %.0fs", self._request_id, self._max_seconds)
+                    raise AIServiceTimeout()
+                if not line.startswith("data:"):
+                    continue
+                data = line[5:].strip()
+                if data == "[DONE]":
+                    break
+                try:
+                    chunk = json.loads(data)
+                except ValueError as exc:
+                    logger.error("[%s] malformed stream chunk", self._request_id)
+                    raise AIServiceError() from exc
+                if isinstance(chunk, dict) and chunk.get("model"):
+                    self.model = str(chunk["model"])
+                try:
+                    delta = chunk["choices"][0]["delta"].get("content")
+                except (KeyError, IndexError, TypeError, AttributeError):
+                    continue  # a chunk with no text (role marker, usage, keep-alive)
+                if delta:
+                    emitted += len(delta)
+                    yield delta
+        except httpx.TimeoutException as exc:
+            logger.warning("[%s] stream stalled", self._request_id)
+            raise AIServiceTimeout() from exc
+        except httpx.HTTPError as exc:
+            logger.error("[%s] stream broke: %s", self._request_id, type(exc).__name__)
+            raise AIServiceUnavailable() from exc
+        finally:
+            await self.aclose()
+
+        if emitted == 0:
+            logger.error("[%s] provider streamed no content", self._request_id)
+            raise AIServiceError()
+        logger.info("[%s] stream done chars=%d elapsed=%.2fs", self._request_id, emitted, time.monotonic() - started)

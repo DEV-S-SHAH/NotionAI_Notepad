@@ -26,6 +26,7 @@ import {
   emailKeyWeaknesses,
   emailWarnings,
   demoSaltWarnings,
+  chatServiceSecretWarnings,
   nodeEnvWarning,
   portProblem,
   oauthServerUrlWarning,
@@ -8455,4 +8456,30 @@ describe("NODE_TLS_REJECT_UNAUTHORIZED, NODE_EXTRA_CA_CERTS and AWS_CA_BUNDLE", 
       });
     }
   );
+});
+
+describe("CHAT_SERVICE_SECRET", () => {
+  it("is silent when unset, which switches the route off", () => {
+    expect(chatServiceSecretWarnings("")).toEqual([]);
+    expect(configWarnings(env({ chatServiceSecret: "" }))).toEqual([]);
+  });
+
+  it("is silent for a long random secret", () => {
+    const secret = random(64, 33);
+    expect(chatServiceSecretWarnings(secret)).toEqual([]);
+    expect(configWarnings(env({ chatServiceSecret: secret }))).toEqual([]);
+  });
+
+  it("says a short one leaves the route off, and never repeats it", () => {
+    const [text] = chatServiceSecretWarnings("short-secret");
+    expect(text).toContain("12 characters");
+    expect(text).toContain("switched off");
+    expect(text).not.toContain("short-secret");
+  });
+
+  it("flags a long but guessable one", () => {
+    const [text] = chatServiceSecretWarnings("a".repeat(40));
+    expect(text).toContain("guessable");
+    expect(text).not.toContain("aaaa");
+  });
 });
