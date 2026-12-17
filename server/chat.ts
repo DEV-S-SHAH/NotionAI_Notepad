@@ -1,8 +1,7 @@
 /**
  * The conversational assistant behind the chat box.
  *
- * It shares the writing assistant's two rules (server/aiAssist.ts) for the same
- * reasons. The key stays on the server, and the caller cannot supply a system
+ * The key stays on the server, and the caller cannot supply a system
  * prompt — a procedure that forwarded a whole `messages` array would be an open
  * relay to a paid model for anyone with an account. What is different here is
  * that a conversation has a past, so the client does send prior turns; they are
@@ -24,10 +23,9 @@
  * about: notes are end-to-end encrypted and unreadable here, and a stored
  * transcript is not. `save: false` writes nothing at all.
  *
- * The chat box also offers the writing assistant's operations — summarise this
- * conversation, rewrite this, explain this — as actions rather than as a
- * separate panel. An action names an instruction that lives here, in ACTIONS,
- * exactly as `ai.assist` does: the client picks a name from a list the server
+ * The chat box also offers operations — summarise this conversation, rewrite
+ * this, explain this — as actions. An action names an instruction that lives
+ * here, in ACTIONS: the client picks a name from a list the server
  * defines, and unknown names are refused by the schema rather than passed
  * through. A caller still cannot write the assistant's instructions, which is
  * the whole reason these operations are named rather than sent.
@@ -229,7 +227,7 @@ export async function runChat(
    */
   signal?: AbortSignal
 ): Promise<{ text: string; conversationId: number | null }> {
-  // Looser than transcription, tighter than the writing assistant: a chat turn
+  // Looser than transcription: a chat turn
   // resends the whole conversation, so each one costs more than a single-shot
   // edit does.
   const limit = await chatLimiter.check(`ai-chat:${userId}`);

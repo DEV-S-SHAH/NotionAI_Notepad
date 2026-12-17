@@ -67,6 +67,12 @@ services:
       - key: PUBLIC_ORIGIN
         sync: false
 
+      # Optional. Origin of the separate Python chat service (backend/) when the
+      # chat box calls it from another origin; added to the CSP's connect-src.
+      # Leave unset if a proxy serves it from this origin.
+      - key: CHAT_API_ORIGIN
+        sync: false
+
       # Google sign-in. Create an OAuth client of type "Web application" and
       # register this exact redirect URI:
       #   <PUBLIC_ORIGIN>/api/auth/google/callback

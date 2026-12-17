@@ -105,7 +105,7 @@ function pending<T>() {
 }
 
 function openPanel() {
-  fireEvent.click(screen.getByText("Chat"));
+  fireEvent.click(screen.getByText("AI assistant"));
 }
 
 function headerTitle() {

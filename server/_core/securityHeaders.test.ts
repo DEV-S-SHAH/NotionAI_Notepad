@@ -40,6 +40,19 @@ describe("securityHeaders", () => {
     vi.unstubAllEnvs();
   });
 
+  it("adds only the origin of CHAT_API_ORIGIN to connect-src", () => {
+    vi.stubEnv("CHAT_API_ORIGIN", "http://localhost:8000/some/path?x=1");
+    const res = response();
+    run(request(), res);
+    expect(policy(res)).toContain("connect-src 'self' http://localhost:8000 ");
+    expect(policy(res)).not.toContain("/some/path");
+
+    vi.stubEnv("CHAT_API_ORIGIN", "javascript:alert(1)");
+    const bad = response();
+    run(request(), bad);
+    expect(policy(bad)).toContain("connect-src 'self' ws:");
+  });
+
   it("refuses to be framed, in both the modern and the legacy way", () => {
     const res = response();
     run(request(), res);

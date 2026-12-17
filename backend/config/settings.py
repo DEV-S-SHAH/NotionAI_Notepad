@@ -37,6 +37,21 @@ class Settings(BaseSettings):
     # Input limits enforced before anything is sent to the provider.
     chat_max_messages: int = Field(default=20, ge=1)
     chat_max_message_chars: int = Field(default=4000, ge=1)
+    chat_max_note_chars: int = Field(default=20000, ge=1)
+    chat_max_total_chars: int = Field(default=24000, ge=1)  # messages + note, as the app's own limit
+
+    # The Node app that owns sign-in. Sessions are checked by asking it.
+    auth_api_url: str = "http://localhost:5000"
+    auth_timeout: float = Field(default=5.0, gt=0)
+    session_cookie_name: str = "app_session_id"
+
+    # Per signed-in user, on POST /api/chat. This is the limit that matters.
+    chat_rate_limit_requests: int = Field(default=10, ge=1)
+    chat_rate_limit_window_seconds: float = Field(default=60.0, gt=0)
+
+    # Per client address, checked before sign-in. Only a flood guard for the auth
+    # backend, so it is much looser: a shared address (office, school) is many users.
+    chat_ip_rate_limit_requests: int = Field(default=120, ge=1)
 
     # Comma-separated origins allowed to call this API from a browser.
     cors_origins: str = "http://localhost:5173,http://localhost:5000"

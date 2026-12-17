@@ -1,6 +1,6 @@
 /**
- * Voice memo transcription, moved off the browser for the same reason as
- * aiAssist: VoiceMemo.tsx posted the recording straight to the provider with
+ * Voice memo transcription, moved off the browser so the key stays on the
+ * server: VoiceMemo.tsx posted the recording straight to the provider with
  * VITE_FRONTEND_FORGE_API_KEY, which ships in the bundle.
  *
  * The multipart upload itself already existed and is not rewritten here.
