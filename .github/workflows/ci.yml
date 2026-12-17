@@ -82,9 +82,13 @@ jobs:
       - name: Install
         run: pnpm install --frozen-lockfile
 
-      # The suite runs the built app and does not build it itself.
+      # The suite runs the built app and does not build it itself. The variable
+      # is baked into the bundle and switches the chat box to the Python chat
+      # service, which e2e/chat-api.spec.ts needs (it skips itself without it).
       - name: Build
         run: pnpm build
+        env:
+          VITE_CHAT_API_URL: /
 
       # The browser version follows @playwright/test in the lockfile.
       - name: Install Chromium
