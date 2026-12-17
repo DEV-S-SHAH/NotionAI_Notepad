@@ -1,14 +1,16 @@
 """POST /api/chat: validates the request, calls the AI service, shapes the reply."""
 
+import json
 import logging
 import uuid
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field, field_validator
 
 from config.settings import Settings, get_settings
-from services.ai_service import AIService, AIServiceError, ChatMessage
+from services.ai_service import AIService, AIServiceError, ChatMessage, ChatStream
 from services.prompts import ChatAction, build_system_prompt
 from services.auth_service import AuthService, AuthUnavailable, AuthUser
 from services.rate_limiter import RateLimiter
@@ -37,6 +39,9 @@ class ChatRequest(BaseModel):
     action: ChatAction = "ask"
     # The open note, offered as reference material.
     note_context: str | None = None
+    # True answers as server-sent events, one JSON object per event: {"delta"},
+    # then {"done"}, or {"error"} if it fails after the first byte.
+    stream: bool = False
 
     @field_validator("messages")
     @classmethod
@@ -90,16 +95,32 @@ def enforce_user_limit(request: Request, user: AuthUser = Depends(require_user))
 
 # Order matters: the address limit runs first so unauthenticated floods cannot
 # reach the auth backend; the per-user limit needs the signed-in user, so it follows.
+def _sse(payload: dict) -> str:
+    return f"data: {json.dumps(payload)}\n\n"
+
+
+async def _events(stream: ChatStream, request_id: str):
+    try:
+        async for delta in stream.deltas():
+            yield _sse({"delta": delta})
+        yield _sse({"done": True, "model": stream.model, "request_id": request_id})
+    except AIServiceError as exc:
+        # The status line is already sent, so a late failure travels as an event.
+        yield _sse({"error": exc.public_message})
+    finally:
+        await stream.aclose()  # closing the provider connection stops the generation
+
+
 @router.post(
     "/chat",
-    response_model=ChatResponse,
+    response_model=None,
     dependencies=[Depends(enforce_ip_limit), Depends(enforce_user_limit)],
 )
 async def chat(
     body: ChatRequest,
     settings: Settings = Depends(get_settings),
     ai: AIService = Depends(get_ai_service),
-) -> ChatResponse:
+) -> ChatResponse | StreamingResponse:
     request_id = uuid.uuid4().hex[:12]
 
     if len(body.messages) > settings.chat_max_messages:
@@ -123,11 +144,25 @@ async def chat(
         sum(len(m.content) for m in body.messages),
     )
 
+    system_prompt = build_system_prompt(body.action, note or None)
+    messages = [ChatMessage(m.role, m.content) for m in body.messages]
+
+    if body.stream:
+        try:
+            stream = await ai.open_stream(messages, request_id, system_prompt)
+        except AIServiceError as exc:
+            raise HTTPException(exc.status_code, exc.public_message) from exc
+        return StreamingResponse(
+            _events(stream, request_id),
+            media_type="text/event-stream",
+            # no-store: never cached; X-Accel-Buffering: nginx must not hold the
+            # events back until the reply is complete.
+            headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
+        )
+
     try:
         result = await ai.chat(
-            [ChatMessage(m.role, m.content) for m in body.messages],
-            request_id,
-            system_prompt=build_system_prompt(body.action, note or None),
+            messages, request_id, system_prompt=system_prompt
         )
     except AIServiceError as exc:
         raise HTTPException(exc.status_code, exc.public_message) from exc

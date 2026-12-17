@@ -23,6 +23,12 @@ POST /api/chat
 ```
 
 Reply: `{"reply": "...", "model": "...", "request_id": "..."}`.
+
+Add `"stream": true` to get the reply as server-sent events instead, one JSON object per
+`data:` line: `{"delta": "text"}` as it is written, then `{"done": true, "model": ..., "request_id": ...}`.
+Errors before the first byte keep their HTTP status (table below). One that happens after it
+arrives as `{"error": "..."}` and no `done`, because the status line has already gone out.
+Closing the connection stops the generation. The chat box always streams.
 Roles are `user` and `assistant` only; the last message must be `user`.
 
 | Status | Meaning |

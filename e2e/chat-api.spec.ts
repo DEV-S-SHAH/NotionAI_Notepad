@@ -71,12 +71,13 @@ test("a chat turn goes to /api/chat with the note, and the reply shows", async (
   await page.route("**/api/chat", async route => {
     bodies.push(route.request().postDataJSON());
     await route.fulfill({
-      contentType: "application/json",
-      body: JSON.stringify({
-        reply: "7 plus 5 is 12.",
-        model: "m",
-        request_id: "r",
-      }),
+      // The service answers with server-sent events; Playwright can only hand
+      // the browser the whole body at once, which still goes through the real
+      // reader and parser.
+      contentType: "text/event-stream",
+      body: [{ delta: "7 plus 5 " }, { delta: "is 12." }, { done: true }]
+        .map(event => `data: ${JSON.stringify(event)}\n\n`)
+        .join(""),
     });
   });
 
@@ -89,6 +90,7 @@ test("a chat turn goes to /api/chat with the note, and the reply shows", async (
   expect(bodies[0]).toMatchObject({
     messages: [{ role: "user", content: "What is 7 plus 5?" }],
     action: "ask",
+    stream: true,
   });
   expect((bodies[0] as { note_context: string }).note_context).toContain(
     "Note Title"

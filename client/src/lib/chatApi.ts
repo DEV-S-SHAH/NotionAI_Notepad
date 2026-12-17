@@ -32,13 +32,22 @@ const STATUS_MESSAGES: Record<number, string> = {
   503: "Sign-in could not be checked. Try again in a moment.",
 };
 
+/**
+ * Send one turn and read the reply as it is written.
+ *
+ * The service answers with server-sent events, one JSON object each: `delta`
+ * (more text), then `done`, or `error` if it failed after the first byte (the
+ * status line is long gone by then). `onText` is handed the whole reply so far,
+ * not the piece, so a caller that misses one event still shows the right text.
+ */
 export async function sendChatViaApi(
   input: {
     messages: ChatTurn[];
     action: string;
     noteContext?: string;
   },
-  signal: AbortSignal
+  signal: AbortSignal,
+  onText?: (replySoFar: string) => void
 ): Promise<{ text: string }> {
   const base = configured().replace(/\/+$/, "");
   const response = await fetch(`${base}/api/chat`, {
@@ -49,6 +58,7 @@ export async function sendChatViaApi(
       messages: input.messages,
       action: input.action,
       note_context: input.noteContext,
+      stream: true,
     }),
     signal,
   });
@@ -74,9 +84,50 @@ export async function sendChatViaApi(
     );
   }
 
-  const data = (await response.json()) as { reply?: unknown };
-  if (typeof data.reply !== "string" || !data.reply.trim()) {
+  if (!response.body) {
     throw new ChatApiError("The assistant sent back an empty reply.");
   }
-  return { text: data.reply };
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  let text = "";
+  let finished = false;
+
+  const handle = (frame: string) => {
+    const line = frame.split("\n").find(l => l.startsWith("data:"));
+    if (!line) return;
+    let event: { delta?: unknown; done?: unknown; error?: unknown };
+    try {
+      event = JSON.parse(line.slice(5));
+    } catch {
+      throw new ChatApiError("The assistant's reply could not be read.");
+    }
+    if (typeof event.error === "string") throw new ChatApiError(event.error);
+    if (typeof event.delta === "string") {
+      text += event.delta;
+      onText?.(text);
+    }
+    if (event.done) finished = true;
+  };
+
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (value) buffer += decoder.decode(value, { stream: !done });
+    let boundary: number;
+    while ((boundary = buffer.indexOf("\n\n")) !== -1) {
+      handle(buffer.slice(0, boundary));
+      buffer = buffer.slice(boundary + 2);
+    }
+    if (done) break;
+  }
+  if (buffer.trim()) handle(buffer);
+
+  if (!text.trim()) {
+    throw new ChatApiError("The assistant sent back an empty reply.");
+  }
+  if (!finished) {
+    throw new ChatApiError("The reply was cut off. Try again.");
+  }
+  return { text };
 }

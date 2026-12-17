@@ -220,3 +220,107 @@ def test_unknown_action_and_oversized_context_rejected(client):
     big = {"messages": [{"role": "user", "content": "x" * 4000}] * 1, "note_context": "n" * 20000}
     assert client.post("/api/chat", json=big).status_code == 200
     assert client.post("/api/chat", json={**big, "note_context": "n" * 20001}).status_code == 422
+
+
+# ---- streaming ----
+
+def sse(*chunks: str) -> bytes:
+    return "".join(f"data: {c}\n\n" for c in chunks).encode()
+
+
+def delta(text: str) -> str:
+    import json
+
+    return json.dumps({"model": "m", "choices": [{"delta": {"content": text}}]})
+
+
+def stream_provider(body: bytes, status: int = 200):
+    def handler(request):
+        import json
+
+        assert json.loads(request.content)["stream"] is True
+        assert request.headers["authorization"] == f"Bearer {SECRET}"
+        return httpx.Response(status, content=body, headers={"content-type": "text/event-stream"})
+
+    return handler
+
+
+def events(response):
+    import json
+
+    return [json.loads(line[6:]) for line in response.text.split("\n\n") if line.startswith("data: ")]
+
+
+def post_stream(c, **extra):
+    return c.post(
+        "/api/chat",
+        json={"messages": [{"role": "user", "content": "hi"}], "stream": True, **extra},
+    )
+
+
+def test_stream_happy_path():
+    body = sse(
+        '{"choices":[{"delta":{"role":"assistant"}}]}',  # no text: skipped
+        delta("7 plus "),
+        delta("5 is 12."),
+        '{"choices":[]}',  # usage-only chunk: skipped
+        "[DONE]",
+    )
+    for c in make_client(stream_provider(body)):
+        r = post_stream(c)
+        assert r.status_code == 200
+        assert r.headers["content-type"].startswith("text/event-stream")
+        assert r.headers["x-accel-buffering"] == "no"
+        assert r.headers["cache-control"] == "no-store"
+        ev = events(r)
+        assert [e["delta"] for e in ev if "delta" in e] == ["7 plus ", "5 is 12."]
+        assert ev[-1]["done"] is True and ev[-1]["request_id"]
+        assert SECRET not in r.text
+
+
+def test_stream_errors_before_first_byte_keep_their_status():
+    for status, expected in [(401, 502), (429, 429), (500, 502)]:
+        for c in make_client(stream_provider(b'{"detail":"x"}', status)):
+            r = post_stream(c)
+            assert r.status_code == expected
+            assert SECRET not in r.text
+
+
+def test_stream_timeout_before_first_byte_is_504():
+    def slow(request):
+        raise httpx.ReadTimeout("slow", request=request)
+
+    for c in make_client(slow):
+        assert post_stream(c).status_code == 504
+
+
+def test_stream_failure_after_first_byte_is_an_event():
+    body = sse(delta("partial "), "{not json")
+    for c in make_client(stream_provider(body)):
+        r = post_stream(c)
+        assert r.status_code == 200
+        ev = events(r)
+        assert ev[0] == {"delta": "partial "}
+        assert ev[-1] == {"error": "The AI service failed to answer."}
+        assert not any(e.get("done") for e in ev)
+
+
+def test_stream_with_no_text_is_an_error_event():
+    for c in make_client(stream_provider(sse('{"choices":[{"delta":{}}]}', "[DONE]"))):
+        assert events(post_stream(c))[-1] == {"error": "The AI service failed to answer."}
+
+
+def test_stream_is_still_signed_in_and_validated(client):
+    client.cookies.clear()
+    assert post_stream(client).status_code == 401
+    client.cookies.set("app_session_id", "good")
+    assert client.post("/api/chat", json={"messages": [], "stream": True}).status_code == 422
+
+
+def test_stream_logs_hold_no_text(caplog):
+    caplog.set_level("DEBUG")
+    for c in make_client(stream_provider(sse(delta("my private reply"), "[DONE]"))):
+        post_stream(c, note_context="my secret note")
+    assert "private reply" not in caplog.text
+    assert "secret note" not in caplog.text
+    assert SECRET not in caplog.text

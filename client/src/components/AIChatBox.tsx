@@ -357,7 +357,17 @@ export function AIChatBox({
                   action,
                   noteContext: attachesNote ? note : undefined,
                 },
-                attempt.signal
+                attempt.signal,
+                // The reply is shown as it is written, by the turn still being
+                // waited on and nobody else (the same rule as the final write).
+                reply => {
+                  if (!inFlight.owns(attempt)) return;
+                  setMessages([
+                    ...history,
+                    { role: "user", content: message },
+                    { role: "assistant", content: reply },
+                  ]);
+                }
               )),
               conversationId: null,
             }
@@ -382,10 +392,13 @@ export function AIChatBox({
         // re-set the conversation id that those actions had just cleared.
         if (!inFlight.owns(attempt)) return;
 
-        setMessages(transcript => [
-          ...transcript,
-          { role: "assistant", content: result.text },
-        ]);
+        // Streamed replies are already in the transcript, written as they came.
+        if (!viaChatApi) {
+          setMessages(transcript => [
+            ...transcript,
+            { role: "assistant", content: result.text },
+          ]);
+        }
         if (result.conversationId !== null) {
           setConversationId(result.conversationId);
           void utils.ai.chatConversations.invalidate();
@@ -646,33 +659,35 @@ export function AIChatBox({
                 >
                   {message.content}
                 </p>
-                {message.role === "assistant" && (
-                  <div className="flex flex-wrap gap-2 mt-2">
-                    <button
-                      className="btn-notion-secondary btn-notion-sm"
-                      onClick={() => onInsert(message.content)}
-                    >
-                      Insert in note
-                    </button>
-                    {/* The other half of the choice: rather than taking the
+                {message.role === "assistant" &&
+                  // Not while it is still being written: Insert would take half a reply.
+                  !(generating && index === messages.length - 1) && (
+                    <div className="flex flex-wrap gap-2 mt-2">
+                      <button
+                        className="btn-notion-secondary btn-notion-sm"
+                        onClick={() => onInsert(message.content)}
+                      >
+                        Insert in note
+                      </button>
+                      {/* The other half of the choice: rather than taking the
                         reply as it stands, put it in the composer and work on
                         it before asking again. */}
-                    <button
-                      className="btn-notion-secondary btn-notion-sm"
-                      onClick={() => setDraft(message.content)}
-                    >
-                      <PenLine className="w-4 h-4 mr-2" />
-                      Edit as draft
-                    </button>
-                    <button
-                      className="btn-notion-secondary btn-notion-sm"
-                      aria-label="Copy reply"
-                      onClick={() => copy(message.content)}
-                    >
-                      <Copy className="w-4 h-4" />
-                    </button>
-                  </div>
-                )}
+                      <button
+                        className="btn-notion-secondary btn-notion-sm"
+                        onClick={() => setDraft(message.content)}
+                      >
+                        <PenLine className="w-4 h-4 mr-2" />
+                        Edit as draft
+                      </button>
+                      <button
+                        className="btn-notion-secondary btn-notion-sm"
+                        aria-label="Copy reply"
+                        onClick={() => copy(message.content)}
+                      >
+                        <Copy className="w-4 h-4" />
+                      </button>
+                    </div>
+                  )}
               </div>
             ))}
 

@@ -5,6 +5,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -56,10 +57,17 @@ afterEach(() => {
 });
 
 describe("AIChatBox against the chat API", () => {
-  it("sends the turn to /api/chat, shows the reply, and never calls tRPC", async () => {
-    const fetchMock = vi.fn(async () =>
-      Response.json({ reply: "7 plus 5 is 12." })
-    );
+  it("sends the turn to /api/chat and shows the reply as it is written, never calling tRPC", async () => {
+    const encoder = new TextEncoder();
+    let stream!: ReadableStreamDefaultController<Uint8Array>;
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        stream = controller;
+      },
+    });
+    const send = (event: object) =>
+      stream.enqueue(encoder.encode(`data: ${JSON.stringify(event)}\n\n`));
+    const fetchMock = vi.fn(async () => new Response(body));
     vi.stubGlobal("fetch", fetchMock);
     const { AIChatBox } = await import("./AIChatBox");
 
@@ -77,9 +85,26 @@ describe("AIChatBox against the chat API", () => {
     });
     fireEvent.click(screen.getByText("Send"));
 
+    // Half the reply is on screen while the rest is still coming, without
+    // the buttons that would act on it.
+    await act(async () => send({ delta: "7 plus 5 " }));
+    await waitFor(() => expect(screen.getByText("7 plus 5")).toBeTruthy());
+    expect(screen.queryByText("Insert in note")).toBeNull();
+    expect(screen.getByText("The assistant is writing…")).toBeTruthy();
+
+    await act(async () => {
+      send({ delta: "is 12." });
+      send({ done: true });
+      stream.close();
+    });
     await waitFor(() =>
       expect(screen.getByText("7 plus 5 is 12.")).toBeTruthy()
     );
+    await waitFor(() =>
+      expect(screen.getByText("Insert in note")).toBeTruthy()
+    );
+    expect(screen.queryByText("The assistant is writing…")).toBeNull();
+
     const [url, init] = fetchMock.mock.calls[0] as unknown as [
       string,
       RequestInit,
@@ -89,8 +114,48 @@ describe("AIChatBox against the chat API", () => {
       messages: [{ role: "user", content: "What is 7 plus 5?" }],
       action: "ask",
       note_context: "my note",
+      stream: true,
     });
     expect(trpcChat).not.toHaveBeenCalled();
+  });
+
+  it("takes a half-written reply back out when the stream fails", async () => {
+    const encoder = new TextEncoder();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        async () =>
+          new Response(
+            new ReadableStream({
+              start(c) {
+                c.enqueue(
+                  encoder.encode(
+                    `data: ${JSON.stringify({ delta: "half a rep" })}\n\n`
+                  )
+                );
+                c.enqueue(
+                  encoder.encode(
+                    `data: ${JSON.stringify({ error: "The AI service failed to answer." })}\n\n`
+                  )
+                );
+                c.close();
+              },
+            })
+          )
+      )
+    );
+    const { AIChatBox } = await import("./AIChatBox");
+
+    render(<AIChatBox noteContent="" onInsert={() => {}} />);
+    fireEvent.click(screen.getByText("AI assistant"));
+    const box = screen.getByPlaceholderText(
+      "Ask the assistant…"
+    ) as HTMLTextAreaElement;
+    fireEvent.change(box, { target: { value: "ask me" } });
+    fireEvent.click(screen.getByText("Send"));
+
+    await waitFor(() => expect(box.value).toBe("ask me"));
+    expect(screen.queryByText(/half a rep/)).toBeNull();
   });
 
   it("puts the message back and says why when the service refuses", async () => {
