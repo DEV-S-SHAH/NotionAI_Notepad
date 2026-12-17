@@ -18,7 +18,6 @@ import { MAX_PASSWORD_LENGTH } from "./password";
 import { TwoFactorError } from "./twoFactor";
 import * as twoFactor from "./twoFactor";
 import { TemplateDraftError, draftBlanks } from "./templateDrafting";
-import { AiAssistError, assistInput, runAssist } from "./aiAssist";
 import { ChatError, chatInput, runChat } from "./chat";
 import { VoiceMemoError, transcribeMemo } from "./voiceMemo";
 import { EmailAuthError } from "./emailAuth";
@@ -110,19 +109,6 @@ function asTrpcError(error: unknown): never {
           : error.reason === "unavailable"
             ? "SERVICE_UNAVAILABLE"
             : "BAD_REQUEST",
-      message: error.message,
-      cause: error,
-    });
-  }
-
-  if (error instanceof AiAssistError) {
-    throw new TRPCError({
-      code:
-        error.reason === "rate_limited"
-          ? "TOO_MANY_REQUESTS"
-          : error.reason === "cancelled"
-            ? "CLIENT_CLOSED_REQUEST"
-            : "SERVICE_UNAVAILABLE",
       message: error.message,
       cause: error,
     });
@@ -807,24 +793,13 @@ export const appRouter = router({
   }),
 
   /**
-   * The writing assistant, the chat assistant and voice transcription.
+   * The chat assistant and voice transcription.
    *
-   * All three are protectedProcedure because all three spend money on a paid
-   * API. That is also why the client never supplies a system prompt: a
+   * Both are protectedProcedure because both spend money on a paid API. That is also why the client never supplies a system prompt: a
    * pass-through would be an open relay to the model for anyone with an
-   * account. Prompts live in server/aiAssist.ts and server/chat.ts.
+   * account. Prompts live in server/chat.ts.
    */
   ai: router({
-    assist: protectedProcedure
-      .input(assistInput)
-      .mutation(async ({ ctx, input, signal }) => {
-        try {
-          return { text: await runAssist(ctx.user.id, input, signal) };
-        } catch (error) {
-          asTrpcError(error);
-        }
-      }),
-
     /**
      * A conversation turn.
      *

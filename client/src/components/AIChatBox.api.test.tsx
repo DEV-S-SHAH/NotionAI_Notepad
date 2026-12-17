@@ -64,7 +64,7 @@ describe("AIChatBox against the chat API", () => {
     const { AIChatBox } = await import("./AIChatBox");
 
     render(<AIChatBox noteContent="my note" onInsert={() => {}} />);
-    fireEvent.click(screen.getByText("Chat"));
+    fireEvent.click(screen.getByText("AI assistant"));
 
     expect(screen.queryByText("Save this chat")).toBeNull();
     expect(chatQuery).toHaveBeenCalledWith(
@@ -106,7 +106,7 @@ describe("AIChatBox against the chat API", () => {
     const { AIChatBox } = await import("./AIChatBox");
 
     render(<AIChatBox noteContent="" onInsert={() => {}} />);
-    fireEvent.click(screen.getByText("Chat"));
+    fireEvent.click(screen.getByText("AI assistant"));
     const box = screen.getByPlaceholderText(
       "Ask the assistant…"
     ) as HTMLTextAreaElement;

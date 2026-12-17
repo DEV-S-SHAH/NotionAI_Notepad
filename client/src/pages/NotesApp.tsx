@@ -5,7 +5,6 @@ import { useNotes } from "@/hooks/useNotes";
 import { useWorkspaceFonts } from "@/hooks/useWorkspaceFonts";
 import { Sidebar } from "@/components/Sidebar";
 import { RichTextEditor } from "@/components/RichTextEditor";
-import { AIAssistant } from "@/components/AIAssistant";
 import { AIChatBox } from "@/components/AIChatBox";
 import { VoiceMemo } from "@/components/VoiceMemo";
 import { RecentlyDeleted } from "@/components/RecentlyDeleted";
@@ -1537,12 +1536,6 @@ export default function NotesApp() {
                 itself goes too, rather than leaving a 320px gutter. */}
             {currentNote && isAuthenticated && (
               <div className="w-full lg:w-80 shrink-0 flex flex-col gap-4 lg:overflow-y-auto">
-                <AIAssistant
-                  noteId={currentNote.id}
-                  selectedText={selectedText}
-                  noteContent={currentNote.content}
-                  onInsert={handleAIInsert}
-                />
                 <AIChatBox
                   noteContent={currentNote.content}
                   selectedText={selectedText}

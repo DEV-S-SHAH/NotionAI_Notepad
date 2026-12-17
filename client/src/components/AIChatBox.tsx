@@ -51,7 +51,7 @@ const viaChatApi = isChatApiConfigured();
  * The assistant's operations, as the chat box offers them.
  *
  * `action` names an instruction the server holds (server/chat.ts, ACTIONS) —
- * the same arrangement `ai.assist` uses, so a button cannot write the
+ * so a button cannot write the
  * assistant's instructions, only choose from a list the server defines. The
  * enum is checked at compile time by the tRPC client's input type.
  *
@@ -497,7 +497,7 @@ export function AIChatBox({
         <div className="flex items-center gap-2 min-w-0">
           <MessageSquare className="w-5 h-5 text-accent shrink-0" />
           <h3 className="text-base font-semibold text-foreground truncate">
-            {current?.title ?? "Chat"}
+            {current?.title ?? "AI assistant"}
           </h3>
         </div>
         <div className="flex items-center gap-2 shrink-0">

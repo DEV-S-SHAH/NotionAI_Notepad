@@ -57,7 +57,7 @@ async function openChat(page: Page) {
   await signIn(page);
   await openLocalWorkspace(page);
   await createBlankNote(page);
-  await page.getByText("Chat", { exact: true }).first().click();
+  await page.getByText("AI assistant", { exact: true }).first().click();
   test.skip(
     (await page.getByText("Save this chat").count()) > 0,
     "built without VITE_CHAT_API_URL=/ — rebuild with it set to run this"

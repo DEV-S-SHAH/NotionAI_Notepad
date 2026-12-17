@@ -154,7 +154,6 @@ NotionAI_Notepad/
 │   ├── twoFactor.ts      # Two-step verification rules
 │   ├── rateLimit.ts      # In-memory attempt limiter
 │   ├── demoLimit.ts      # Hashed per-visitor demo tracking
-│   ├── aiAssist.ts       # Writing assistant prompts and operations
 │   ├── voiceMemo.ts      # Voice transcription entry point
 │   ├── templateDrafting.ts # AI drafting for template blanks
 │   └── storage.ts        # Encrypted S3 backups

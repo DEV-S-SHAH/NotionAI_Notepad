@@ -97,7 +97,7 @@ describe("chatInput", () => {
   });
 
   it("refuses an action the server does not offer", () => {
-    // The enum is the whole vocabulary — the same rule ai.assist follows.
+    // The enum is the whole vocabulary.
     expect(
       chatInput.safeParse({ message: "hi", action: "exfiltrate" }).success
     ).toBe(false);

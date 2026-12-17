@@ -2,8 +2,8 @@
  * AI drafting for the blanks in a note template.
  *
  * Runs on the server, like every other AI call: the key stays in the server
- * process, the procedure is protected, and it is rate limited. See
- * server/aiAssist.ts for why the browser no longer talks to the provider.
+ * process, the procedure is protected, and it is rate limited. The browser
+ * never talks to the provider.
  *
  * What it does is narrow on purpose. Given a template and a sentence or two
  * about the note, it proposes values for the blanks — the model never sees or

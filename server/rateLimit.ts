@@ -159,21 +159,9 @@ export const aiDraftLimiter = new RateLimiter({
 });
 
 /**
- * The writing assistant. Looser than drafting because using it heavily is the
- * normal way to use it — summarise, adjust the tone, try another tone — but
- * still bounded, for the same reason: every press is a billed call.
- */
-export const aiAssistLimiter = new RateLimiter({
-  name: "aiAssistLimiter",
-  limit: 60,
-  windowMs: 10 * 60 * 1000,
-});
-
-/**
  * The chat assistant.
  *
- * Tighter than the writing assistant even though both are one press of a
- * button, because a chat turn is not one message: the whole conversation is
+ * A chat turn is not one message: the whole conversation is
  * resent every time, so the tenth turn costs several times what the first did.
  * Thirty in ten minutes is more back-and-forth than a person has while writing
  * a note, and it bounds what a runaway client can spend before anyone notices.

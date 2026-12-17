@@ -1485,7 +1485,6 @@ works today.
 | Feature                            | Key Files                                                                                                               |
 | ---------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
 | Rich-text editor                   | `components/RichTextEditor.tsx`                                                                                         |
-| AI writing assistant               | `components/AIAssistant.tsx`, `server/aiAssist.ts`                                                                      |
 | AI chat assistant                  | `components/AIChatBox.tsx`, `server/chat.ts`, `shared/chat.ts`                                                          |
 | In-chat assistant actions          | `components/AIChatBox.tsx` (`QUICK_ACTIONS`), `server/chat.ts` (`ACTIONS`)                                              |
 | Cancelling a request in flight     | `lib/inFlight.ts`, and the Stop button in `AIChatBox.tsx`, `AIAssistant.tsx`, `VoiceMemo.tsx`                           |
