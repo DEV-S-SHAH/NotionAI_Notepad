@@ -22,6 +22,8 @@ export const ENV = {
   // Node's fetch when both are set was not tested.
   noProxy: process.env.no_proxy || process.env.NO_PROXY || "",
   demoLimitSalt: process.env.DEMO_LIMIT_SALT ?? "",
+  // Shared with the Python chat service; see server/chatStoreRoute.ts.
+  chatServiceSecret: process.env.CHAT_SERVICE_SECRET ?? "",
   appId: process.env.VITE_APP_ID ?? "",
   cookieSecret: process.env.JWT_SECRET ?? "",
   // The secret JWT_SECRET replaced, still accepted for reading. See signingSecrets.ts.

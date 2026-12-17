@@ -59,7 +59,7 @@ async function openChat(page: Page) {
   await createBlankNote(page);
   await page.getByText("AI assistant", { exact: true }).first().click();
   test.skip(
-    (await page.getByText("Save this chat").count()) > 0,
+    (await page.locator('[data-chat-backend="python"]').count()) === 0,
     "built without VITE_CHAT_API_URL=/ — rebuild with it set to run this"
   );
 }
@@ -91,11 +91,12 @@ test("a chat turn goes to /api/chat with the note, and the reply shows", async (
     messages: [{ role: "user", content: "What is 7 plus 5?" }],
     action: "ask",
     stream: true,
+    save: true,
   });
   expect((bodies[0] as { note_context: string }).note_context).toContain(
     "Note Title"
   );
-  await expect(page.getByText("Not saved", { exact: false })).toBeVisible();
+  await expect(page.getByLabel("Save this chat")).toBeChecked();
 });
 
 test("a refusal puts the message back and says why", async ({ page }) => {

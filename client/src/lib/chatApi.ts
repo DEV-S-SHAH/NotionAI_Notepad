@@ -5,8 +5,10 @@
  * place of the tRPC `ai.chat`. The value is a base URL, not a secret: `/` means
  * "this origin" (a reverse proxy routes `/api/chat` to the service), and the
  * browser's CSP only allows other origins the Node server was told about
- * (`CHAT_API_ORIGIN`). The service keeps no database, so chats sent this way
- * are never saved.
+ * (`CHAT_API_ORIGIN`). The service keeps no database: with `save` it hands the
+ * finished exchange to the Node app, which stores it in the same tables the
+ * tRPC chat uses, so a saved chat looks the same whichever backend wrote it.
+ * The reply says which conversation it landed in, or null when nothing was kept.
  */
 
 import type { ChatTurn } from "@shared/chat";
@@ -45,10 +47,14 @@ export async function sendChatViaApi(
     messages: ChatTurn[];
     action: string;
     noteContext?: string;
+    /** Keep the exchange (the service hands it to the Node app to store). */
+    save?: boolean;
+    /** The saved conversation this turn continues. */
+    conversationId?: number | null;
   },
   signal: AbortSignal,
   onText?: (replySoFar: string) => void
-): Promise<{ text: string }> {
+): Promise<{ text: string; conversationId: number | null }> {
   const base = configured().replace(/\/+$/, "");
   const response = await fetch(`${base}/api/chat`, {
     method: "POST",
@@ -59,6 +65,8 @@ export async function sendChatViaApi(
       action: input.action,
       note_context: input.noteContext,
       stream: true,
+      save: input.save || undefined,
+      conversation_id: input.conversationId ?? undefined,
     }),
     signal,
   });
@@ -93,11 +101,17 @@ export async function sendChatViaApi(
   let buffer = "";
   let text = "";
   let finished = false;
+  let conversationId: number | null = null;
 
   const handle = (frame: string) => {
     const line = frame.split("\n").find(l => l.startsWith("data:"));
     if (!line) return;
-    let event: { delta?: unknown; done?: unknown; error?: unknown };
+    let event: {
+      delta?: unknown;
+      done?: unknown;
+      error?: unknown;
+      conversation_id?: unknown;
+    };
     try {
       event = JSON.parse(line.slice(5));
     } catch {
@@ -108,7 +122,12 @@ export async function sendChatViaApi(
       text += event.delta;
       onText?.(text);
     }
-    if (event.done) finished = true;
+    if (event.done) {
+      finished = true;
+      if (typeof event.conversation_id === "number") {
+        conversationId = event.conversation_id;
+      }
+    }
   };
 
   for (;;) {
@@ -129,5 +148,5 @@ export async function sendChatViaApi(
   if (!finished) {
     throw new ChatApiError("The reply was cut off. Try again.");
   }
-  return { text };
+  return { text, conversationId };
 }

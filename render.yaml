@@ -73,6 +73,13 @@ services:
       - key: CHAT_API_ORIGIN
         sync: false
 
+      # Optional. Shared secret (32+ characters) the Python chat service uses
+      # to hand finished exchanges to /api/internal/chat-turns, so chats sent
+      # through it can be saved. Set the same value there. Unset: the route
+      # does not exist and that service saves nothing.
+      - key: CHAT_SERVICE_SECRET
+        sync: false
+
       # Google sign-in. Create an OAuth client of type "Web application" and
       # register this exact redirect URI:
       #   <PUBLIC_ORIGIN>/api/auth/google/callback

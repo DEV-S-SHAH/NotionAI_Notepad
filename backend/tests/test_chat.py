@@ -324,3 +324,122 @@ def test_stream_logs_hold_no_text(caplog):
     assert "private reply" not in caplog.text
     assert "secret note" not in caplog.text
     assert SECRET not in caplog.text
+
+
+# ---- saving through the Node app ----
+
+STORE_SECRET = "chat-service-secret-0123456789abcdef0123456789"
+
+
+def with_store(c, handler, secret=STORE_SECRET):
+    from services.chat_store import ChatStore
+
+    settings = Settings(
+        nvidia_api_key=SECRET, chat_service_secret=secret, _env_file=None
+    )
+    app.state.chat_store = ChatStore(settings, transport=httpx.MockTransport(handler))
+
+
+def store_ok(calls):
+    import json
+
+    def handler(request):
+        assert request.url.path == "/api/internal/chat-turns"
+        assert request.headers["authorization"] == f"Bearer {STORE_SECRET}"
+        calls.append(json.loads(request.content))
+        return httpx.Response(200, json={"conversationId": calls[-1].get("conversationId", 5)})
+
+    return handler
+
+
+TURNS = [
+    {"role": "user", "content": "earlier"},
+    {"role": "assistant", "content": "answer"},
+    {"role": "user", "content": "now"},
+]
+
+
+def test_streamed_exchange_is_saved_and_reported_with_done():
+    calls = []
+    for c in make_client(stream_provider(sse(delta("7 plus "), delta("5 is 12."), "[DONE]"))):
+        with_store(c, store_ok(calls))
+        r = c.post("/api/chat", json={"messages": TURNS, "stream": True, "save": True})
+        ev = events(r)
+        assert ev[-1]["done"] is True and ev[-1]["conversation_id"] == 5
+        assert SECRET not in r.text and STORE_SECRET not in r.text
+    assert calls == [
+        {
+            "userId": 7,
+            "history": TURNS[:2],
+            "message": "now",
+            "reply": "7 plus 5 is 12.",
+        }
+    ]
+
+
+def test_continuing_a_saved_chat_names_it():
+    calls = []
+    for c in make_client(stream_provider(sse(delta("ok"), "[DONE]"))):
+        with_store(c, store_ok(calls))
+        r = c.post(
+            "/api/chat",
+            json={"messages": TURNS, "stream": True, "save": True, "conversation_id": 9},
+        )
+        assert events(r)[-1]["conversation_id"] == 9
+    assert calls[0]["conversationId"] == 9
+
+
+def test_non_streamed_reply_reports_the_conversation_too():
+    calls = []
+    for c in make_client(ok):
+        with_store(c, store_ok(calls))
+        r = c.post("/api/chat", json={"messages": TURNS, "save": True})
+        assert r.json()["conversation_id"] == 5 and r.json()["reply"] == "12"
+
+
+def test_nothing_is_stored_unless_asked():
+    calls = []
+    for c in make_client(stream_provider(sse(delta("ok"), "[DONE]"))):
+        with_store(c, store_ok(calls))
+        r = c.post("/api/chat", json={"messages": TURNS, "stream": True})
+        assert events(r)[-1]["conversation_id"] is None
+    assert calls == []
+
+
+def test_without_a_secret_the_service_saves_nothing():
+    calls = []
+    for c in make_client(stream_provider(sse(delta("ok"), "[DONE]"))):
+        with_store(c, store_ok(calls), secret=None)
+        r = c.post("/api/chat", json={"messages": TURNS, "stream": True, "save": True})
+        assert events(r)[-1]["conversation_id"] is None
+        with_store(c, store_ok(calls), secret="too-short")
+        r = c.post("/api/chat", json={"messages": TURNS, "stream": True, "save": True})
+        assert events(r)[-1]["conversation_id"] is None
+    assert calls == []
+
+
+def test_a_failed_save_does_not_lose_the_reply():
+    def down(request):
+        raise httpx.ConnectError("down", request=request)
+
+    for handler in (down, lambda r: httpx.Response(404), lambda r: httpx.Response(200, json={})):
+        for c in make_client(stream_provider(sse(delta("the answer"), "[DONE]"))):
+            with_store(c, handler)
+            ev = events(c.post("/api/chat", json={"messages": TURNS, "stream": True, "save": True}))
+            assert ev[0] == {"delta": "the answer"}
+            assert ev[-1]["done"] is True and ev[-1]["conversation_id"] is None
+
+
+def test_a_cancelled_or_failed_stream_is_not_saved():
+    calls = []
+    for c in make_client(stream_provider(sse(delta("half "), "{broken"))):
+        with_store(c, store_ok(calls))
+        ev = events(c.post("/api/chat", json={"messages": TURNS, "stream": True, "save": True}))
+        assert "error" in ev[-1]
+    assert calls == []
+
+
+def test_naming_a_conversation_requires_saving(client):
+    r = client.post("/api/chat", json={"messages": TURNS, "conversation_id": 3})
+    assert r.status_code == 422
+    assert client.post("/api/chat", json={"messages": TURNS, "conversation_id": 0, "save": True}).status_code == 422

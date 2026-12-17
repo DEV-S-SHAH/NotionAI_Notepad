@@ -1,6 +1,7 @@
 /**
  * With VITE_CHAT_API_URL set the chat box sends turns to the Python service and
- * not to tRPC, and drops the saved-chats controls (that service stores nothing).
+ * not to tRPC. Saving still works: the service reports which saved conversation
+ * an exchange landed in, and the box names it on the next turn.
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -74,10 +75,10 @@ describe("AIChatBox against the chat API", () => {
     render(<AIChatBox noteContent="my note" onInsert={() => {}} />);
     fireEvent.click(screen.getByText("AI assistant"));
 
-    expect(screen.queryByText("Save this chat")).toBeNull();
+    expect(screen.getByText("Save this chat")).toBeTruthy();
     expect(chatQuery).toHaveBeenCalledWith(
       undefined,
-      expect.objectContaining({ enabled: false })
+      expect.objectContaining({ enabled: true })
     );
 
     fireEvent.change(screen.getByPlaceholderText("Ask the assistant…"), {
@@ -115,8 +116,66 @@ describe("AIChatBox against the chat API", () => {
       action: "ask",
       note_context: "my note",
       stream: true,
+      save: true,
     });
     expect(trpcChat).not.toHaveBeenCalled();
+  });
+
+  it("carries the saved conversation's id into the next turn, and sends nothing when saving is off", async () => {
+    const encoder = new TextEncoder();
+    const reply = (event: object) =>
+      new Response(
+        new ReadableStream({
+          start(c) {
+            for (const e of [{ delta: "ok" }, event]) {
+              c.enqueue(encoder.encode(`data: ${JSON.stringify(e)}\n\n`));
+            }
+            c.close();
+          },
+        })
+      );
+    const fetchMock = vi
+      .fn()
+      .mockImplementationOnce(async () =>
+        reply({ done: true, conversation_id: 42 })
+      )
+      .mockImplementationOnce(async () =>
+        reply({ done: true, conversation_id: 42 })
+      )
+      .mockImplementationOnce(async () =>
+        reply({ done: true, conversation_id: null })
+      );
+    vi.stubGlobal("fetch", fetchMock);
+    const { AIChatBox } = await import("./AIChatBox");
+
+    render(<AIChatBox noteContent="" onInsert={() => {}} />);
+    fireEvent.click(screen.getByText("AI assistant"));
+    const box = screen.getByPlaceholderText("Ask the assistant…");
+    const ask = async (text: string, replies: number) => {
+      fireEvent.change(box, { target: { value: text } });
+      fireEvent.click(screen.getByText("Send"));
+      await waitFor(() =>
+        expect(screen.getAllByText("ok")).toHaveLength(replies)
+      );
+    };
+    const body = (n: number) =>
+      JSON.parse(
+        (fetchMock.mock.calls[n] as unknown as [string, RequestInit])[1]
+          .body as string
+      );
+
+    await ask("first", 1);
+    await ask("second", 2);
+
+    expect(body(0).conversation_id).toBeUndefined();
+    expect(body(1)).toMatchObject({ save: true, conversation_id: 42 });
+    expect(body(1).messages).toHaveLength(3); // the whole transcript, not only the new turn
+
+    // Turning saving off detaches from the stored conversation, as it always has.
+    fireEvent.click(screen.getByLabelText("Save this chat"));
+    await ask("third", 3);
+    expect(body(2).save).toBeUndefined();
+    expect(body(2).conversation_id).toBeUndefined();
   });
 
   it("takes a half-written reply back out when the stream fails", async () => {

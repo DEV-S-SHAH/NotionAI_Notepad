@@ -344,27 +344,57 @@ async function save(
 ): Promise<number | null> {
   if (!input.save) return null;
 
-  const exchange: ChatTurn[] = [
-    { role: "user", content: input.message },
-    { role: "assistant", content: reply },
+  return storeChatExchange(userId, {
+    conversationId: input.conversationId,
+    history: input.history,
+    message: input.message,
+    reply,
+  });
+}
+
+/**
+ * Write one exchange into a conversation and answer which one, or null.
+ *
+ * What `save` does once it has decided to save, on its own so the Python chat
+ * service can reach it too (`chatStoreRoute.ts`): that service holds no
+ * database, so it hands over a finished exchange instead of storing it. A
+ * conversation id is checked against the user first. The tRPC path got that
+ * for free, because it read the stored history before answering; a caller
+ * that only appends has to ask.
+ */
+export async function storeChatExchange(
+  userId: number,
+  exchange: {
+    conversationId?: number;
+    history: ChatTurn[];
+    message: string;
+    reply: string;
+  }
+): Promise<number | null> {
+  const turns: ChatTurn[] = [
+    { role: "user", content: exchange.message },
+    { role: "assistant", content: exchange.reply },
   ];
 
   try {
-    if (input.conversationId) {
-      await db.appendChatMessages(input.conversationId, exchange);
-      return input.conversationId;
+    if (exchange.conversationId) {
+      const owned = await db.getChatMessages(userId, exchange.conversationId);
+      if (!owned) return null;
+
+      await db.appendChatMessages(exchange.conversationId, turns);
+      return exchange.conversationId;
     }
 
     const conversationId = await db.createChatConversation(
       userId,
-      titleFrom(input.history[0]?.content ?? input.message)
+      titleFrom(exchange.history[0]?.content ?? exchange.message)
     );
     if (!conversationId) return null;
 
     try {
       await db.appendChatMessages(conversationId, [
-        ...input.history,
-        ...exchange,
+        ...exchange.history,
+        ...turns,
       ]);
     } catch (error) {
       // The row is already there, and the list shows every conversation of

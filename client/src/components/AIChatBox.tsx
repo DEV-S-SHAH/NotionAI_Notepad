@@ -44,7 +44,7 @@ import { toast } from "sonner";
 
 const SAVE_CHATS_KEY = "ai-chat-save";
 
-/** Chat turns go to the Python service, which stores nothing, when it is configured. */
+/** Chat turns go to the Python service when it is configured; it saves through the Node app. */
 const viaChatApi = isChatApiConfigured();
 
 /**
@@ -127,7 +127,7 @@ export function AIChatBox({
    * nobody was told about. Kept per device, like the theme.
    */
   const [saving, setSaving] = useState(
-    () => !viaChatApi && getStored(SAVE_CHATS_KEY) !== "off"
+    () => getStored(SAVE_CHATS_KEY) !== "off"
   );
   const [renaming, setRenaming] = useState<string | null>(null);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
@@ -171,7 +171,7 @@ export function AIChatBox({
 
   const conversations = trpc.ai.chatConversations.useQuery(undefined, {
     retry: false,
-    enabled: isAuthenticated && !viaChatApi,
+    enabled: isAuthenticated,
   });
   const rename = trpc.ai.renameChat.useMutation();
   const remove = trpc.ai.deleteChat.useMutation();
@@ -195,8 +195,7 @@ export function AIChatBox({
   }, [messages, generating]);
 
   useEffect(() => {
-    // The saved-chats choice is the person's, not something this mode forces.
-    if (!viaChatApi) setStored(SAVE_CHATS_KEY, saving ? "on" : "off");
+    setStored(SAVE_CHATS_KEY, saving ? "on" : "off");
   }, [saving]);
 
   // Closing the note, or the panel, should not leave a request running against
@@ -356,6 +355,8 @@ export function AIChatBox({
                   messages: [...history, { role: "user", content: message }],
                   action,
                   noteContext: attachesNote ? note : undefined,
+                  save: saving,
+                  conversationId,
                 },
                 attempt.signal,
                 // The reply is shown as it is written, by the turn still being
@@ -369,7 +370,6 @@ export function AIChatBox({
                   ]);
                 }
               )),
-              conversationId: null,
             }
           : await utils.client.ai.chat.mutate(
               {
@@ -501,7 +501,10 @@ export function AIChatBox({
     // `shrink-0` and no `h-full`: this card sits in a scrolling column beside
     // the editor, and a percentage height there lets flexbox compress it until
     // the composer is cut off — the "not saved" line was the first casualty.
-    <div className="bg-card border border-border rounded-lg flex flex-col shrink-0 overflow-hidden">
+    <div
+      data-chat-backend={viaChatApi ? "python" : "trpc"}
+      className="bg-card border border-border rounded-lg flex flex-col shrink-0 overflow-hidden"
+    >
       {/* Header */}
       <div
         className="p-4 border-b border-border cursor-pointer hover:bg-muted/30 flex items-center justify-between gap-2 transition-colors duration-200"
@@ -820,17 +823,15 @@ export function AIChatBox({
                       </span>
                     )}
 
-                    {!viaChatApi && (
-                      <label className="flex items-center gap-2 text-xs text-muted-foreground cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={saving}
-                          onChange={e => setSavingChoice(e.target.checked)}
-                          className="accent-accent"
-                        />
-                        Save this chat
-                      </label>
-                    )}
+                    <label className="flex items-center gap-2 text-xs text-muted-foreground cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={saving}
+                        onChange={e => setSavingChoice(e.target.checked)}
+                        className="accent-accent"
+                      />
+                      Save this chat
+                    </label>
                   </div>
 
                   <button

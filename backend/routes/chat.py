@@ -7,12 +7,13 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 from config.settings import Settings, get_settings
 from services.ai_service import AIService, AIServiceError, ChatMessage, ChatStream
 from services.prompts import ChatAction, build_system_prompt
 from services.auth_service import AuthService, AuthUnavailable, AuthUser
+from services.chat_store import ChatStore
 from services.rate_limiter import RateLimiter
 
 logger = logging.getLogger("chatbot.route")
@@ -42,6 +43,15 @@ class ChatRequest(BaseModel):
     # True answers as server-sent events, one JSON object per event: {"delta"},
     # then {"done"}, or {"error"} if it fails after the first byte.
     stream: bool = False
+    # Keep the exchange (through the Node app). Continuing a saved chat names it.
+    save: bool = False
+    conversation_id: int | None = Field(default=None, gt=0)
+
+    @model_validator(mode="after")
+    def saved_chat_is_saved(self) -> "ChatRequest":
+        if self.conversation_id and not self.save:
+            raise ValueError("a conversation that is already saved cannot be unsaved by asking")
+        return self
 
     @field_validator("messages")
     @classmethod
@@ -55,6 +65,12 @@ class ChatResponse(BaseModel):
     reply: str
     model: str
     request_id: str
+    # The saved conversation this exchange belongs to; null when nothing was kept.
+    conversation_id: int | None = None
+
+
+def get_chat_store(request: Request) -> ChatStore:
+    return request.app.state.chat_store
 
 
 def get_ai_service(request: Request) -> AIService:
@@ -93,17 +109,27 @@ def enforce_user_limit(request: Request, user: AuthUser = Depends(require_user))
     _limit(request.app.state.rate_limiter, f"user:{user.id}")
 
 
-# Order matters: the address limit runs first so unauthenticated floods cannot
-# reach the auth backend; the per-user limit needs the signed-in user, so it follows.
 def _sse(payload: dict) -> str:
     return f"data: {json.dumps(payload)}\n\n"
 
 
-async def _events(stream: ChatStream, request_id: str):
+async def _events(stream: ChatStream, request_id: str, save):
+    reply: list[str] = []
     try:
         async for delta in stream.deltas():
+            reply.append(delta)
             yield _sse({"delta": delta})
-        yield _sse({"done": True, "model": stream.model, "request_id": request_id})
+        # Saved before "done" so the box learns the conversation id with it. A
+        # client that has gone away never gets here: nothing half-finished is kept.
+        conversation_id = await save("".join(reply))
+        yield _sse(
+            {
+                "done": True,
+                "model": stream.model,
+                "request_id": request_id,
+                "conversation_id": conversation_id,
+            }
+        )
     except AIServiceError as exc:
         # The status line is already sent, so a late failure travels as an event.
         yield _sse({"error": exc.public_message})
@@ -111,6 +137,8 @@ async def _events(stream: ChatStream, request_id: str):
         await stream.aclose()  # closing the provider connection stops the generation
 
 
+# Order matters: the address limit runs first so unauthenticated floods cannot
+# reach the auth backend; the per-user limit needs the signed-in user, so it follows.
 @router.post(
     "/chat",
     response_model=None,
@@ -120,6 +148,8 @@ async def chat(
     body: ChatRequest,
     settings: Settings = Depends(get_settings),
     ai: AIService = Depends(get_ai_service),
+    user: AuthUser = Depends(require_user),
+    store: ChatStore = Depends(get_chat_store),
 ) -> ChatResponse | StreamingResponse:
     request_id = uuid.uuid4().hex[:12]
 
@@ -147,13 +177,25 @@ async def chat(
     system_prompt = build_system_prompt(body.action, note or None)
     messages = [ChatMessage(m.role, m.content) for m in body.messages]
 
+    async def save(reply: str) -> int | None:
+        if not body.save:
+            return None
+        return await store.store(
+            user,
+            conversation_id=body.conversation_id,
+            history=[{"role": m.role, "content": m.content} for m in body.messages[:-1]],
+            message=body.messages[-1].content,
+            reply=reply,
+            request_id=request_id,
+        )
+
     if body.stream:
         try:
             stream = await ai.open_stream(messages, request_id, system_prompt)
         except AIServiceError as exc:
             raise HTTPException(exc.status_code, exc.public_message) from exc
         return StreamingResponse(
-            _events(stream, request_id),
+            _events(stream, request_id, save),
             media_type="text/event-stream",
             # no-store: never cached; X-Accel-Buffering: nginx must not hold the
             # events back until the reply is complete.
@@ -167,4 +209,9 @@ async def chat(
     except AIServiceError as exc:
         raise HTTPException(exc.status_code, exc.public_message) from exc
 
-    return ChatResponse(reply=result.content, model=result.model, request_id=request_id)
+    return ChatResponse(
+        reply=result.content,
+        model=result.model,
+        request_id=request_id,
+        conversation_id=await save(result.content),
+    )

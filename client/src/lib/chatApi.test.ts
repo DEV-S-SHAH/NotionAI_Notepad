@@ -47,7 +47,7 @@ describe("chat API", () => {
       signal
     );
 
-    expect(result).toEqual({ text: "12" });
+    expect(result).toEqual({ text: "12", conversationId: null });
     const [url, init] = fetchMock.mock.calls[0] as unknown as [
       string,
       RequestInit,
@@ -60,6 +60,44 @@ describe("chat API", () => {
       note_context: "note",
       stream: true,
     });
+  });
+
+  it("asks to save, names the conversation, and reads which one it landed in", async () => {
+    vi.stubEnv("VITE_CHAT_API_URL", "/");
+    const fetchMock = vi.fn(async () =>
+      sse([frame({ delta: "ok" }), frame({ done: true, conversation_id: 42 })])
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    const result = await sendChatViaApi(
+      { messages: turns, action: "ask", save: true, conversationId: 7 },
+      signal
+    );
+    expect(result).toEqual({ text: "ok", conversationId: 42 });
+    const init = (
+      fetchMock.mock.calls[0] as unknown as [string, RequestInit]
+    )[1];
+    expect(JSON.parse(init.body as string)).toMatchObject({
+      save: true,
+      conversation_id: 7,
+    });
+  });
+
+  it("reports no conversation when the service kept nothing", async () => {
+    vi.stubEnv("VITE_CHAT_API_URL", "/");
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        sse([
+          frame({ delta: "ok" }),
+          frame({ done: true, conversation_id: null }),
+        ])
+      )
+    );
+    const result = await sendChatViaApi(
+      { messages: turns, action: "ask", save: true },
+      signal
+    );
+    expect(result.conversationId).toBeNull();
   });
 
   it("uses this origin for a base of /", async () => {

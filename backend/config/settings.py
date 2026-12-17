@@ -47,6 +47,10 @@ class Settings(BaseSettings):
     auth_timeout: float = Field(default=5.0, gt=0)
     session_cookie_name: str = "app_session_id"
 
+    # Shared with the Node app (CHAT_SERVICE_SECRET): lets this service hand it
+    # finished exchanges to save. Unset, or under 32 characters: nothing is saved.
+    chat_service_secret: SecretStr | None = None
+
     # Per signed-in user, on POST /api/chat. This is the limit that matters.
     chat_rate_limit_requests: int = Field(default=10, ge=1)
     chat_rate_limit_window_seconds: float = Field(default=60.0, gt=0)
