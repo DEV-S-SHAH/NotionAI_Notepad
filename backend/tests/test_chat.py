@@ -19,6 +19,8 @@ def auth_handler(request: httpx.Request) -> httpx.Response:
     assert request.headers["cookie"].startswith("app_session_id=")
     if request.headers["cookie"] == "app_session_id=good":
         return httpx.Response(200, json=AUTH_ME)
+    if request.headers["cookie"] == "app_session_id=other":
+        return httpx.Response(200, json={"result": {"data": {"json": {"id": 8, "name": "Bo"}}}})
     return httpx.Response(200, json={"result": {"data": {"json": None}}})
 
 
@@ -27,6 +29,7 @@ def make_client(handler):
     with TestClient(app) as client:
         app.state.ai_service = AIService(settings, transport=httpx.MockTransport(handler))
         app.state.rate_limiter = RateLimiter(1000, 60)
+        app.state.ip_rate_limiter = RateLimiter(1000, 60)
         app.state.auth_service = AuthService(settings, transport=httpx.MockTransport(auth_handler))
         client.cookies.set("app_session_id", "good")
         yield client
@@ -157,3 +160,28 @@ def test_unauthenticated_request_never_reaches_provider():
         c.cookies.clear()
         post(c)
     assert hits == []
+
+
+def test_limit_is_per_user_not_shared(client):
+    app.state.rate_limiter = RateLimiter(1, 60)
+    assert post(client).status_code == 200
+    assert post(client).status_code == 429  # user 7 is out
+    client.cookies.clear()
+    client.cookies.set("app_session_id", "other")
+    assert post(client).status_code == 200  # user 8 has their own allowance
+
+
+def test_address_flood_guard_stops_before_auth(client):
+    calls = []
+
+    def counting(request):
+        calls.append(1)
+        return auth_handler(request)
+
+    app.state.auth_service = AuthService(
+        Settings(nvidia_api_key=SECRET, _env_file=None), transport=httpx.MockTransport(counting)
+    )
+    app.state.ip_rate_limiter = RateLimiter(2, 60)
+    for _ in range(5):
+        post(client)
+    assert len(calls) == 2  # the other three never reached the auth backend

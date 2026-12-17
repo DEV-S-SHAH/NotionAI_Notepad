@@ -43,9 +43,13 @@ class Settings(BaseSettings):
     auth_timeout: float = Field(default=5.0, gt=0)
     session_cookie_name: str = "app_session_id"
 
-    # Per client address, on POST /api/chat.
+    # Per signed-in user, on POST /api/chat. This is the limit that matters.
     chat_rate_limit_requests: int = Field(default=10, ge=1)
     chat_rate_limit_window_seconds: float = Field(default=60.0, gt=0)
+
+    # Per client address, checked before sign-in. Only a flood guard for the auth
+    # backend, so it is much looser: a shared address (office, school) is many users.
+    chat_ip_rate_limit_requests: int = Field(default=120, ge=1)
 
     # Comma-separated origins allowed to call this API from a browser.
     cors_origins: str = "http://localhost:5173,http://localhost:5000"

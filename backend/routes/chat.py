@@ -51,18 +51,21 @@ def get_ai_service(request: Request) -> AIService:
     return request.app.state.ai_service
 
 
-def enforce_rate_limit(request: Request) -> None:
-    limiter: RateLimiter = request.app.state.rate_limiter
+def _limit(limiter: RateLimiter, key: str) -> None:
+    wait = limiter.check(key)
+    if wait > 0:
+        logger.warning("rate limit hit")  # no key: it may identify a person or address
+        raise HTTPException(
+            429, "Too many requests. Please slow down.", headers={"Retry-After": str(int(wait) + 1)}
+        )
+
+
+def enforce_ip_limit(request: Request) -> None:
     # The socket peer, not X-Forwarded-For (a caller could forge that). Behind a
     # reverse proxy this is the proxy's address, so everyone shares one bucket;
     # run uvicorn with --proxy-headers and --forwarded-allow-ips set to your proxy.
     client = request.client.host if request.client else "unknown"
-    wait = limiter.check(client)
-    if wait > 0:
-        logger.warning("rate limit hit")
-        raise HTTPException(
-            429, "Too many requests. Please slow down.", headers={"Retry-After": str(int(wait) + 1)}
-        )
+    _limit(request.app.state.ip_rate_limiter, client)
 
 
 async def require_user(request: Request, settings: Settings = Depends(get_settings)) -> AuthUser:
@@ -76,11 +79,16 @@ async def require_user(request: Request, settings: Settings = Depends(get_settin
     return user
 
 
-# Order matters: the limit runs first so unauthenticated floods cannot reach the auth backend.
+def enforce_user_limit(request: Request, user: AuthUser = Depends(require_user)) -> None:
+    _limit(request.app.state.rate_limiter, f"user:{user.id}")
+
+
+# Order matters: the address limit runs first so unauthenticated floods cannot
+# reach the auth backend; the per-user limit needs the signed-in user, so it follows.
 @router.post(
     "/chat",
     response_model=ChatResponse,
-    dependencies=[Depends(enforce_rate_limit), Depends(require_user)],
+    dependencies=[Depends(enforce_ip_limit), Depends(enforce_user_limit)],
 )
 async def chat(
     body: ChatRequest,

@@ -27,9 +27,9 @@ logging.getLogger("httpcore").setLevel(logging.WARNING)
 async def lifespan(app: FastAPI):
     app.state.ai_service = AIService(settings)
     app.state.auth_service = AuthService(settings)
-    app.state.rate_limiter = RateLimiter(
-        settings.chat_rate_limit_requests, settings.chat_rate_limit_window_seconds
-    )
+    window = settings.chat_rate_limit_window_seconds
+    app.state.rate_limiter = RateLimiter(settings.chat_rate_limit_requests, window)  # per user
+    app.state.ip_rate_limiter = RateLimiter(settings.chat_ip_rate_limit_requests, window)
     yield
     await app.state.ai_service.aclose()
     await app.state.auth_service.aclose()
