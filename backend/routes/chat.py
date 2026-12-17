@@ -14,7 +14,6 @@ from services.ai_service import AIService, AIServiceError, ChatMessage, ChatStre
 from services.prompts import ChatAction, build_system_prompt
 from services.auth_service import AuthService, AuthUnavailable, AuthUser
 from services.chat_store import ChatStore
-from services.rate_limiter import RateLimiter
 
 logger = logging.getLogger("chatbot.route")
 
@@ -77,13 +76,11 @@ def get_ai_service(request: Request) -> AIService:
     return request.app.state.ai_service
 
 
-def _limit(limiter: RateLimiter, key: str) -> None:
-    wait = limiter.check(key)
-    if wait > 0:
-        logger.warning("rate limit hit")  # no key: it may identify a person or address
-        raise HTTPException(
-            429, "Too many requests. Please slow down.", headers={"Retry-After": str(int(wait) + 1)}
-        )
+def _refuse(wait: float) -> None:
+    logger.warning("rate limit hit")  # no key: it may identify a person or address
+    raise HTTPException(
+        429, "Too many requests. Please slow down.", headers={"Retry-After": str(int(wait) + 1)}
+    )
 
 
 def enforce_ip_limit(request: Request) -> None:
@@ -91,7 +88,9 @@ def enforce_ip_limit(request: Request) -> None:
     # reverse proxy this is the proxy's address, so everyone shares one bucket;
     # run uvicorn with --proxy-headers and --forwarded-allow-ips set to your proxy.
     client = request.client.host if request.client else "unknown"
-    _limit(request.app.state.ip_rate_limiter, client)
+    wait = request.app.state.ip_rate_limiter.check(client)
+    if wait > 0:
+        _refuse(wait)
 
 
 async def require_user(request: Request, settings: Settings = Depends(get_settings)) -> AuthUser:
@@ -105,8 +104,10 @@ async def require_user(request: Request, settings: Settings = Depends(get_settin
     return user
 
 
-def enforce_user_limit(request: Request, user: AuthUser = Depends(require_user)) -> None:
-    _limit(request.app.state.rate_limiter, f"user:{user.id}")
+async def enforce_user_limit(request: Request, user: AuthUser = Depends(require_user)) -> None:
+    wait = await request.app.state.rate_limiter.check(f"user:{user.id}")
+    if wait > 0:
+        _refuse(wait)
 
 
 def _sse(payload: dict) -> str:

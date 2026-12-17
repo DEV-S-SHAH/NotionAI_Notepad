@@ -11,7 +11,7 @@ from routes.chat import router as chat_router
 from services.ai_service import AIService
 from services.auth_service import AuthService
 from services.chat_store import ChatStore
-from services.rate_limiter import RateLimiter
+from services.rate_limiter import RateLimiter, SharedRateLimiter
 
 settings = get_settings()
 
@@ -30,12 +30,15 @@ async def lifespan(app: FastAPI):
     app.state.auth_service = AuthService(settings)
     app.state.chat_store = ChatStore(settings)
     window = settings.chat_rate_limit_window_seconds
-    app.state.rate_limiter = RateLimiter(settings.chat_rate_limit_requests, window)  # per user
+    app.state.rate_limiter = SharedRateLimiter(  # per user, counted by the Node app when it can
+        RateLimiter(settings.chat_rate_limit_requests, window), settings
+    )
     app.state.ip_rate_limiter = RateLimiter(settings.chat_ip_rate_limit_requests, window)
     yield
     await app.state.ai_service.aclose()
     await app.state.auth_service.aclose()
     await app.state.chat_store.aclose()
+    await app.state.rate_limiter.aclose()
 
 
 app = FastAPI(title="Chatbot API", lifespan=lifespan)

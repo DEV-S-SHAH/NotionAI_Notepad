@@ -59,6 +59,29 @@ jobs:
       - name: Smoke check
         run: pnpm smoke
 
+  # The Python chat service (backend/) has its own tests and nothing above runs
+  # them. A job of its own, on the runner's Python rather than another action:
+  # the tests use mock transports for the provider and for the Node app, so no
+  # network, no key and no database are involved (tests/conftest.py supplies a
+  # placeholder key because the settings object requires one at import).
+  backend:
+    name: Backend tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Install
+        working-directory: backend
+        run: |
+          python3 -m venv .venv
+          .venv/bin/pip install --quiet -r requirements.txt
+
+      - name: Test
+        working-directory: backend
+        run: .venv/bin/python -m pytest -q
+
   # jsdom does no layout and fakes IndexedDB, so several fixes are only pinned
   # by the browser suite. A job of its own, so a browser failure reads as one
   # and the Chromium download does not delay the checks above. See

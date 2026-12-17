@@ -28,7 +28,8 @@ Add `"stream": true` to get the reply as server-sent events instead, one JSON ob
 `data:` line: `{"delta": "text"}` as it is written, then `{"done": true, "model": ..., "request_id": ...}`.
 Errors before the first byte keep their HTTP status (table below). One that happens after it
 arrives as `{"error": "..."}` and no `done`, because the status line has already gone out.
-Closing the connection stops the generation. The chat box always streams.
+Closing the connection stops the generation: the service closes its connection to the provider
+and logs `stream closed early after N chars` (`tests/test_stream_cancel.py` pins both). The chat box always streams.
 Roles are `user` and `assistant` only; the last message must be `user`.
 
 | Status | Meaning |
@@ -52,6 +53,9 @@ Roles are `user` and `assistant` only; the last message must be `user`.
 ```bash
 cd backend && python -m pytest
 ```
+
+The tests use mock transports for the provider and for the Node app, so they need no network, key or
+database (`tests/conftest.py` sets a placeholder key). CI runs them in the `Backend tests` job.
 
 ## Connecting the chat box
 
@@ -90,3 +94,24 @@ Without it, or with one under 32 characters, `/api/internal/chat-turns` does not
 Node app (404) and chats are simply not saved. The route is for this service only: it reaches
 the Node app directly through `AUTH_API_URL`, and `deploy/nginx` answers 404 for
 `/api/internal/` on the public address. A save that fails never loses the reply.
+
+## Rate limits across workers
+
+The per-user limit is counted by the Node app, in the database, when `CHAT_SERVICE_SECRET` is set
+(the same secret as for saved chats): the service asks `/api/internal/rate-limit`, so ten a minute
+is ten for the user however many workers run, and it survives a restart. Without the secret, or
+when the Node app cannot answer, each worker counts for itself (the old behaviour: the limit
+times the number of workers) and says so once a minute in its log. Node's count is a fixed window
+followed by a lockout of one window, slightly stricter than the sliding window used locally. The
+per-address guard before sign-in stays per process on purpose: it exists to protect the Node app
+from anonymous floods, so it must not call it.
+
+## What the log records
+
+Per request: an id, the number of messages and characters sent, the provider's status and
+latency, and the token counts the provider reports (`tokens: prompt=18 completion=64
+reasoning=45`; streamed replies ask for them with `stream_options.include_usage`). Only whole
+numbers under those three names are logged, so nothing in the provider's reply can reach the log,
+and no message text, note text or key is ever written. On the model used here most of the
+completion is reasoning (85 of 90 tokens for a one-word answer), so `AI_REASONING_EFFORT` is the
+main cost setting.
