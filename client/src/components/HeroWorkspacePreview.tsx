@@ -21,15 +21,15 @@ const VIEW_BOX: Record<Crop, string> = {
 const LABEL: Record<Crop, string> = {
   full:
     "The Notepad AI workspace: a note called “Q3 Product Kickoff” open in the editor with three sentences selected, " +
-    "the AI assistant beside it summarising that selection into key points, a sidebar of folders and notes on the left, " +
+    "the AI assistant beside it answering a request to summarise that selection in three key points, a sidebar of folders and notes on the left, " +
     "collaborator avatars in the title bar and an end-to-end encrypted badge above the note.",
   detail:
-    "The Notepad AI assistant panel summarising the selected sentences of a note into three key points, " +
-    "with Insert and Copy actions.",
+    "The Notepad AI assistant chat panel replying to a request to summarise the selected sentences of a note in three key points, " +
+    "with Insert in note and Edit as draft buttons, quick actions and a box to ask more.",
   editor:
     "The Notepad AI sidebar of folders and notes beside the start of a note called “Q3 Product Kickoff” in the editor.",
   assistant:
-    "The key points the Notepad AI assistant produced from the selected sentences of a note.",
+    "The key points the Notepad AI assistant replied with when asked to summarise the selected sentences of a note.",
   people:
     "The top of a shared Notepad AI note with three collaborator avatars in the title bar and an end-to-end encrypted badge above the note.",
 };
@@ -63,16 +63,12 @@ const keyPoints = [
   "Maya owns the migration checklist.",
 ];
 
-const suggestionChips = [
-  { label: "Improve grammar", x: 684, y: 452, w: 122 },
-  { label: "Expand", x: 814, y: 452, w: 76 },
-  { label: "Change tone", x: 684, y: 486, w: 104 },
-  { label: "Extract action items", x: 796, y: 486, w: 150 },
-];
-
-const recentActions = [
-  { label: "Summarised selection · 2 min ago", y: 556 },
-  { label: "Rewrote the intro · 12 min ago", y: 578 },
+const quickActions = [
+  { label: "Summarise chat", x: 684, y: 368, w: 112 },
+  { label: "Rewrite", x: 804, y: 368, w: 64 },
+  { label: "Explain", x: 876, y: 368, w: 64 },
+  { label: "Analyse", x: 684, y: 400, w: 66 },
+  { label: "Brainstorm", x: 758, y: 400, w: 88 },
 ];
 
 const collaborators = [
@@ -682,7 +678,7 @@ export function HeroWorkspacePreview({
           </text>
         </g>
 
-        {/* AI assistant panel */}
+        {/* AI assistant panel: the chat box as the app draws it */}
         <g>
           <path
             d="M691 64 L692.8 69.2 L698 71 L692.8 72.8 L691 78 L689.2 72.8 L684 71 L689.2 69.2 Z"
@@ -695,7 +691,7 @@ export function HeroWorkspacePreview({
             fontWeight="700"
             fill="var(--foreground)"
           >
-            AI Assistant
+            AI assistant
           </text>
           <path
             d="M954 74 L960 68 L966 74"
@@ -706,61 +702,36 @@ export function HeroWorkspacePreview({
             strokeLinejoin="round"
           />
           <text x="684" y="98" fontSize="10.5" fill="var(--muted-foreground)">
-            Working from 3 selected sentences
+            Actions will use your selection (163 characters).
           </text>
 
           <rect
-            x="684"
+            x="740"
             y="110"
-            width="292"
-            height="32"
-            rx="8"
-            fill="var(--input)"
-            stroke="var(--border)"
+            width="236"
+            height="30"
+            rx="9"
+            fill="var(--muted)"
           />
-          <text
-            x="700"
-            y="131"
-            fontSize="11.5"
-            fontWeight="500"
-            fill="var(--foreground)"
-          >
-            Summarize
+          <text x="754" y="129" fontSize="11" fill="var(--foreground)">
+            Summarise this in three points.
           </text>
-          <path
-            d="M952 126 L958 132 L964 126"
-            fill="none"
-            stroke="var(--muted-foreground)"
-            strokeWidth="1.5"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
 
           <rect
             x="684"
-            y="154"
+            y="152"
             width="292"
-            height="200"
+            height="150"
             rx="10"
             fill="var(--background)"
             stroke="var(--border)"
           />
-          <text
-            x="700"
-            y="178"
-            fontSize="9.5"
-            fontWeight="600"
-            letterSpacing="1"
-            fill="var(--muted-foreground)"
-          >
-            KEY POINTS
-          </text>
           {keyPoints.map((point, idx) => (
             <g key={point}>
-              <circle cx="704" cy={200 + idx * 34} r="3" fill="var(--accent)" />
+              <circle cx="704" cy={194 + idx * 34} r="3" fill="var(--accent)" />
               <text
                 x="718"
-                y={204 + idx * 34}
+                y={198 + idx * 34}
                 fontSize="11"
                 fill="var(--foreground)"
                 opacity="0.9"
@@ -769,122 +740,127 @@ export function HeroWorkspacePreview({
               </text>
             </g>
           ))}
-          <path d="M700 302h260" stroke="var(--border)" strokeWidth="1" />
-          <text x="700" y="324" fontSize="10.5" fill="var(--muted-foreground)">
-            Tone kept professional · 68 → 21 words
-          </text>
-          <text x="700" y="342" fontSize="10.5" fill="var(--muted-foreground)">
-            Generated on the server, never stored
-          </text>
 
           <rect
             x="684"
-            y="376"
-            width="140"
-            height="34"
-            rx="9"
-            fill={`url(#${brand})`}
-          />
-          <text
-            x="754"
-            y="397"
-            fontSize="12"
-            fontWeight="600"
-            fill="#ffffff"
-            textAnchor="middle"
-          >
-            Insert
-          </text>
-          <rect
-            x="836"
-            y="376"
-            width="140"
-            height="34"
-            rx="9"
+            y="314"
+            width="104"
+            height="28"
+            rx="8"
             fill="var(--input)"
             stroke="var(--border)"
           />
           <text
-            x="906"
-            y="397"
-            fontSize="12"
+            x="736"
+            y="332"
+            fontSize="11"
             fontWeight="600"
             fill="var(--foreground)"
             textAnchor="middle"
           >
-            Copy
+            Insert in note
+          </text>
+          <rect
+            x="798"
+            y="314"
+            width="96"
+            height="28"
+            rx="8"
+            fill="var(--input)"
+            stroke="var(--border)"
+          />
+          <text
+            x="846"
+            y="332"
+            fontSize="11"
+            fontWeight="600"
+            fill="var(--foreground)"
+            textAnchor="middle"
+          >
+            Edit as draft
           </text>
 
-          <text
-            x="684"
-            y="440"
-            fontSize="9.5"
-            fontWeight="600"
-            letterSpacing="1"
-            fill="var(--muted-foreground)"
-          >
-            TRY NEXT
-          </text>
-          {suggestionChips.map(chip => (
-            <g key={chip.label}>
+          <path d="M684 358h292" stroke="var(--border)" strokeWidth="1" />
+          {quickActions.map(action => (
+            <g key={action.label}>
               <rect
-                x={chip.x}
-                y={chip.y}
-                width={chip.w}
+                x={action.x}
+                y={action.y}
+                width={action.w}
                 height="26"
                 rx="13"
                 fill="none"
                 stroke="var(--border)"
               />
               <text
-                x={chip.x + chip.w / 2}
-                y={chip.y + 17}
+                x={action.x + action.w / 2}
+                y={action.y + 17}
                 fontSize="10.5"
-                fill="var(--muted-foreground)"
+                fill="var(--foreground)"
                 textAnchor="middle"
               >
-                {chip.label}
+                {action.label}
               </text>
             </g>
           ))}
 
-          <text
+          <rect
             x="684"
-            y="532"
-            fontSize="9.5"
-            fontWeight="600"
-            letterSpacing="1"
-            fill="var(--muted-foreground)"
-          >
-            RECENT
+            y="438"
+            width="292"
+            height="62"
+            rx="8"
+            fill="var(--input)"
+            stroke="var(--border)"
+          />
+          <text x="698" y="460" fontSize="11" fill="var(--muted-foreground)">
+            Ask the assistant…
           </text>
-          {recentActions.map(item => (
-            <g key={item.label}>
-              <circle
-                cx="690"
-                cy={item.y - 4}
-                r="4.5"
-                fill="none"
-                stroke="var(--muted-foreground)"
-                strokeWidth="1.2"
-              />
-              <path
-                d={`M690 ${item.y - 6.5}v2.5h2`}
-                fill="none"
-                stroke="var(--muted-foreground)"
-                strokeWidth="1.2"
-                strokeLinecap="round"
-              />
-              <text
-                x="706"
-                y={item.y}
-                fontSize="10.5"
-                fill="var(--muted-foreground)"
-              >
-                {item.label}
-              </text>
-            </g>
-          ))}
+
+          <rect
+            x="684"
+            y="517"
+            width="11"
+            height="11"
+            rx="2.5"
+            fill="var(--accent)"
+          />
+          <path
+            d="M687 522.5 L689.3 524.8 L692.8 520.3"
+            fill="none"
+            stroke="#ffffff"
+            strokeWidth="1.4"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+          <text x="702" y="527" fontSize="10.5" fill="var(--muted-foreground)">
+            Use this note as context
+          </text>
+          <rect
+            x="896"
+            y="510"
+            width="80"
+            height="28"
+            rx="8"
+            fill={`url(#${brand})`}
+          />
+          <text
+            x="936"
+            y="528"
+            fontSize="11.5"
+            fontWeight="600"
+            fill="#ffffff"
+            textAnchor="middle"
+          >
+            Send
+          </text>
+
+          <text x="684" y="560" fontSize="10" fill="var(--muted-foreground)">
+            Not saved — this chat stays on this device
+          </text>
+          <text x="684" y="574" fontSize="10" fill="var(--muted-foreground)">
+            and is gone when you reload.
+          </text>
 
           <path d="M660 600h340" stroke="var(--border)" strokeWidth="1" />
           <path
