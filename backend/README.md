@@ -55,8 +55,12 @@ assistant's actions (`summarize`, `rewrite`, ...) and the open note as context;
 the "Save this chat" switch and saved-chat list are hidden because this service
 keeps no database.
 
-- Same origin (recommended): `VITE_CHAT_API_URL=/` and route `/api/chat` to this
-  service in the reverse proxy (see the commented block in `deploy/nginx/notepad.conf`).
+- Same origin (recommended): `VITE_CHAT_API_URL=/`. `deploy/nginx/notepad.conf` routes
+  `/api/chat` to this service (an exact match; every other `/api` path still reaches the
+  Node app). Run the service on loopback with
+  `uvicorn main:app --host 127.0.0.1 --port 8000 --proxy-headers --forwarded-allow-ips=127.0.0.1`
+  so the per-address limit sees real client addresses, and set `AUTH_API_URL` to the Node
+  app's address (`http://127.0.0.1:3000` in that config).
 - Another origin (for example local development): `VITE_CHAT_API_URL=http://localhost:8000`,
   set `CHAT_API_ORIGIN=http://localhost:8000` on the Node app so its CSP allows the call,
   and list the frontend's origin in `CORS_ORIGINS` here. Cookies are shared across ports
