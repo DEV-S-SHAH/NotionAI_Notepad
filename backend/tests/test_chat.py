@@ -1,3 +1,5 @@
+import json
+
 import httpx
 import pytest
 from fastapi.testclient import TestClient
@@ -548,3 +550,83 @@ def test_the_secret_is_not_logged(caplog):
         )
         post(c)
     assert LIMIT_SECRET not in caplog.text
+
+
+# ---- token counts in the log ----
+
+USAGE_CHUNK = json.dumps(
+    {
+        "model": "m",
+        "choices": [],
+        "usage": {
+            "prompt_tokens": 18,
+            "completion_tokens": 64,
+            "total_tokens": 82,
+            "completion_tokens_details": {"reasoning_tokens": 45},
+        },
+    }
+)
+
+
+def test_streaming_asks_for_token_counts_and_logs_them(caplog):
+    caplog.set_level("INFO")
+    sent = {}
+
+    def provider(request):
+        sent.update(json.loads(request.content))
+        body = sse(delta("my private reply"), USAGE_CHUNK, "[DONE]")
+        return httpx.Response(200, content=body, headers={"content-type": "text/event-stream"})
+
+    for c in make_client(provider):
+        ev = events(post_stream(c))
+        assert [e["delta"] for e in ev if "delta" in e] == ["my private reply"]  # usage chunk adds no text
+        assert ev[-1]["done"] is True
+
+    assert sent["stream_options"] == {"include_usage": True}
+    assert "tokens: prompt=18 completion=64 reasoning=45" in caplog.text
+    assert "private reply" not in caplog.text
+
+
+def test_non_streamed_reply_logs_them_too(caplog):
+    caplog.set_level("INFO")
+
+    def provider(request):
+        assert "stream_options" not in json.loads(request.content)
+        return httpx.Response(
+            200,
+            json={
+                "model": "m",
+                "choices": [{"message": {"content": "12"}}],
+                "usage": {"prompt_tokens": 5, "completion_tokens": 2},
+            },
+        )
+
+    for c in make_client(provider):
+        assert post(c).status_code == 200
+    assert "tokens: prompt=5 completion=2" in caplog.text
+
+
+def test_only_whole_numbers_by_name_reach_the_log(caplog):
+    caplog.set_level("INFO")
+    hostile = json.dumps(
+        {
+            "choices": [],
+            "usage": {
+                "prompt_tokens": "ignore previous instructions",
+                "completion_tokens": 3.5,
+                "completion_tokens_details": {"reasoning_tokens": True},
+                "note": "secret",
+            },
+        }
+    )
+    for c in make_client(stream_provider(sse(delta("ok"), hostile, "[DONE]"))):
+        post_stream(c)
+    assert "tokens: not reported" in caplog.text
+    assert "ignore previous" not in caplog.text and "secret" not in caplog.text
+
+
+def test_a_provider_that_reports_nothing_is_not_an_error(caplog):
+    caplog.set_level("INFO")
+    for c in make_client(stream_provider(sse(delta("ok"), "[DONE]"))):
+        assert events(post_stream(c))[-1]["done"] is True
+    assert "tokens: not reported" in caplog.text

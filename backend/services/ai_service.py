@@ -17,6 +17,21 @@ from config.settings import Settings
 logger = logging.getLogger("chatbot.ai")
 
 
+def usage_summary(usage: object) -> str | None:
+    """The token counts as a log fragment, or None. Integers only, by name, so
+    nothing the provider puts in that object can reach the log."""
+    if not isinstance(usage, dict):
+        return None
+    details = usage.get("completion_tokens_details")
+    fields = {
+        "prompt": usage.get("prompt_tokens"),
+        "completion": usage.get("completion_tokens"),
+        "reasoning": details.get("reasoning_tokens") if isinstance(details, dict) else None,
+    }
+    parts = [f"{name}={value}" for name, value in fields.items() if type(value) is int]
+    return " ".join(parts) or None
+
+
 class AIServiceError(Exception):
     """Base class. `public_message` is safe to show to a client."""
 
@@ -91,6 +106,9 @@ class AIService:
             "max_tokens": s.ai_max_tokens,
             "reasoning_effort": s.ai_reasoning_effort,
             "stream": stream,
+            # Streamed replies carry no token counts unless asked: one extra chunk
+            # at the end, with no text in it.
+            **({"stream_options": {"include_usage": True}} if stream else {}),
         }
 
     @staticmethod
@@ -136,6 +154,7 @@ class AIService:
             logger.error("[%s] provider returned no content", request_id)
             raise AIServiceError()
 
+        logger.info("[%s] tokens: %s", request_id, usage_summary(data.get("usage")) or "not reported")
         return ChatResult(content=content, model=data.get("model", s.ai_model), usage=data.get("usage"))
 
     async def open_stream(
@@ -183,6 +202,7 @@ class ChatStream:
         self._request_id = request_id
         self.model = model
         self._max_seconds = max_seconds
+        self.usage: dict | None = None
 
     async def aclose(self) -> None:
         await self._response.aclose()
@@ -208,6 +228,8 @@ class ChatStream:
                     raise AIServiceError() from exc
                 if isinstance(chunk, dict) and chunk.get("model"):
                     self.model = str(chunk["model"])
+                if isinstance(chunk, dict) and isinstance(chunk.get("usage"), dict):
+                    self.usage = chunk["usage"]  # the last chunk, with no text
                 try:
                     delta = chunk["choices"][0]["delta"].get("content")
                 except (KeyError, IndexError, TypeError, AttributeError):
@@ -233,4 +255,10 @@ class ChatStream:
         if emitted == 0:
             logger.error("[%s] provider streamed no content", self._request_id)
             raise AIServiceError()
-        logger.info("[%s] stream done chars=%d elapsed=%.2fs", self._request_id, emitted, time.monotonic() - started)
+        logger.info(
+            "[%s] stream done chars=%d elapsed=%.2fs tokens: %s",
+            self._request_id,
+            emitted,
+            time.monotonic() - started,
+            usage_summary(self.usage) or "not reported",
+        )

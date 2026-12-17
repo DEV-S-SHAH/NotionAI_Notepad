@@ -105,3 +105,13 @@ times the number of workers) and says so once a minute in its log. Node's count 
 followed by a lockout of one window, slightly stricter than the sliding window used locally. The
 per-address guard before sign-in stays per process on purpose: it exists to protect the Node app
 from anonymous floods, so it must not call it.
+
+## What the log records
+
+Per request: an id, the number of messages and characters sent, the provider's status and
+latency, and the token counts the provider reports (`tokens: prompt=18 completion=64
+reasoning=45`; streamed replies ask for them with `stream_options.include_usage`). Only whole
+numbers under those three names are logged, so nothing in the provider's reply can reach the log,
+and no message text, note text or key is ever written. On the model used here most of the
+completion is reasoning (85 of 90 tokens for a one-word answer), so `AI_REASONING_EFFORT` is the
+main cost setting.
