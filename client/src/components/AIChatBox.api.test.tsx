@@ -86,12 +86,17 @@ describe("AIChatBox against the chat API", () => {
     });
     fireEvent.click(screen.getByText("Send"));
 
+    // Nothing has arrived: it is thinking, not writing.
+    expect(screen.getByText("The assistant is thinking…")).toBeTruthy();
+    expect(screen.queryByText("The assistant is writing…")).toBeNull();
+
     // Half the reply is on screen while the rest is still coming, without
     // the buttons that would act on it.
     await act(async () => send({ delta: "7 plus 5 " }));
     await waitFor(() => expect(screen.getByText("7 plus 5")).toBeTruthy());
     expect(screen.queryByText("Insert in note")).toBeNull();
     expect(screen.getByText("The assistant is writing…")).toBeTruthy();
+    expect(screen.queryByText("The assistant is thinking…")).toBeNull();
 
     await act(async () => {
       send({ delta: "is 12." });

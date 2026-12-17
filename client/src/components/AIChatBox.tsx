@@ -189,6 +189,15 @@ export function AIChatBox({
     note,
   });
   const attachesNote = useNote && noteFits;
+  // The model reasons before it writes, and from the Python service that wait
+  // (several seconds) is visible: nothing has arrived yet, so say it is thinking
+  // rather than writing. The built-in chat answers in one piece and keeps its
+  // single label.
+  const replyStarted = messages[messages.length - 1]?.role === "assistant";
+  const progressLabel =
+    viaChatApi && !replyStarted
+      ? "The assistant is thinking…"
+      : "The assistant is writing…";
 
   useEffect(() => {
     transcriptEnd.current?.scrollIntoView({ block: "end" });
@@ -710,7 +719,7 @@ export function AIChatBox({
                       />
                     ))}
                   </span>
-                  The assistant is writing…
+                  {progressLabel}
                 </span>
                 <button
                   className="btn-notion-secondary btn-notion-sm"
