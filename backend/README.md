@@ -53,6 +53,9 @@ Roles are `user` and `assistant` only; the last message must be `user`.
 cd backend && python -m pytest
 ```
 
+The tests use mock transports for the provider and for the Node app, so they need no network, key or
+database (`tests/conftest.py` sets a placeholder key). CI runs them in the `Backend tests` job.
+
 ## Connecting the chat box
 
 The chat box uses its built-in tRPC chat unless `VITE_CHAT_API_URL` is set at

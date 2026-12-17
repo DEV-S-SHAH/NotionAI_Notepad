@@ -25,3 +25,13 @@ updates:
     directory: "/"
     schedule:
       interval: monthly
+
+  # The Python chat service. Monthly and grouped, like the actions, so it does
+  # not add a second weekly queue to the one above.
+  - package-ecosystem: pip
+    directory: "/backend"
+    schedule:
+      interval: monthly
+    groups:
+      python:
+        update-types: [minor, patch]
