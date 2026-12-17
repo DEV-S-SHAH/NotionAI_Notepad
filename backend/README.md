@@ -90,3 +90,14 @@ Without it, or with one under 32 characters, `/api/internal/chat-turns` does not
 Node app (404) and chats are simply not saved. The route is for this service only: it reaches
 the Node app directly through `AUTH_API_URL`, and `deploy/nginx` answers 404 for
 `/api/internal/` on the public address. A save that fails never loses the reply.
+
+## Rate limits across workers
+
+The per-user limit is counted by the Node app, in the database, when `CHAT_SERVICE_SECRET` is set
+(the same secret as for saved chats): the service asks `/api/internal/rate-limit`, so ten a minute
+is ten for the user however many workers run, and it survives a restart. Without the secret, or
+when the Node app cannot answer, each worker counts for itself (the old behaviour: the limit
+times the number of workers) and says so once a minute in its log. Node's count is a fixed window
+followed by a lockout of one window, slightly stricter than the sliding window used locally. The
+per-address guard before sign-in stays per process on purpose: it exists to protect the Node app
+from anonymous floods, so it must not call it.

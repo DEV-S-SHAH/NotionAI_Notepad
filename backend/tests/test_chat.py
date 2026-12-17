@@ -6,7 +6,7 @@ from config.settings import Settings
 from main import app
 from services.ai_service import AIService
 from services.auth_service import AuthService
-from services.rate_limiter import RateLimiter
+from services.rate_limiter import RateLimiter, SharedRateLimiter
 
 SECRET = "nvapi-test-secret-value"
 
@@ -24,11 +24,21 @@ def auth_handler(request: httpx.Request) -> httpx.Response:
     return httpx.Response(200, json={"result": {"data": {"json": None}}})
 
 
+def shared(max_requests: int, window: float = 60, **settings) -> SharedRateLimiter:
+    """The per-user limiter; local only unless the settings carry a secret."""
+    transport = settings.pop("transport", None)
+    return SharedRateLimiter(
+        RateLimiter(max_requests, window),
+        Settings(nvidia_api_key=SECRET, _env_file=None, **settings),
+        transport=transport,
+    )
+
+
 def make_client(handler):
     settings = Settings(nvidia_api_key=SECRET, _env_file=None)
     with TestClient(app) as client:
         app.state.ai_service = AIService(settings, transport=httpx.MockTransport(handler))
-        app.state.rate_limiter = RateLimiter(1000, 60)
+        app.state.rate_limiter = shared(1000, 60)
         app.state.ip_rate_limiter = RateLimiter(1000, 60)
         app.state.auth_service = AuthService(settings, transport=httpx.MockTransport(auth_handler))
         client.cookies.set("app_session_id", "good")
@@ -111,7 +121,7 @@ def test_rate_limit_blocks_then_recovers(monkeypatch):
     now = [1000.0]
     monkeypatch.setattr(rl.time, "monotonic", lambda: now[0])
     for c in make_client(ok):
-        app.state.rate_limiter = RateLimiter(2, 60)
+        app.state.rate_limiter = shared(2, 60)
         assert post(c).status_code == 200
         assert post(c).status_code == 200
         r = post(c)
@@ -123,7 +133,7 @@ def test_rate_limit_blocks_then_recovers(monkeypatch):
 
 def test_rejected_requests_still_count(monkeypatch):
     for c in make_client(ok):
-        app.state.rate_limiter = RateLimiter(1, 60)
+        app.state.rate_limiter = shared(1, 60)
         assert post(c).status_code == 200
         assert c.post("/api/chat", json={}).status_code == 429  # limited before validation
 
@@ -163,7 +173,7 @@ def test_unauthenticated_request_never_reaches_provider():
 
 
 def test_limit_is_per_user_not_shared(client):
-    app.state.rate_limiter = RateLimiter(1, 60)
+    app.state.rate_limiter = shared(1, 60)
     assert post(client).status_code == 200
     assert post(client).status_code == 429  # user 7 is out
     client.cookies.clear()
@@ -443,3 +453,98 @@ def test_naming_a_conversation_requires_saving(client):
     r = client.post("/api/chat", json={"messages": TURNS, "conversation_id": 3})
     assert r.status_code == 422
     assert client.post("/api/chat", json={"messages": TURNS, "conversation_id": 0, "save": True}).status_code == 422
+
+
+# ---- the per-user limit counted by the Node app ----
+
+LIMIT_SECRET = "rate-limit-secret-0123456789abcdef0123456789"
+
+
+def limit_handler(answers, seen):
+    """A Node app that answers from a list, recording what it was asked."""
+    import json
+
+    def handler(request):
+        assert request.url.path == "/api/internal/rate-limit"
+        assert request.headers["authorization"] == f"Bearer {LIMIT_SECRET}"
+        seen.append(json.loads(request.content))
+        answer = answers.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        if isinstance(answer, int):
+            return httpx.Response(answer)
+        return httpx.Response(200, json=answer)
+
+    return handler
+
+
+def test_the_node_app_decides_and_is_told_the_numbers():
+    seen = []
+    answers = [
+        {"allowed": True, "retryAfterMs": 0},
+        {"allowed": False, "retryAfterMs": 42_000},
+    ]
+    for c in make_client(ok):
+        app.state.rate_limiter = shared(
+            10, 60, chat_service_secret=LIMIT_SECRET,
+            transport=httpx.MockTransport(limit_handler(answers, seen)),
+        )
+        assert post(c).status_code == 200
+        r = post(c)
+        assert r.status_code == 429
+        assert r.headers["retry-after"] == "43"  # the remote wait, rounded up, plus the usual second
+    assert seen == [{"key": "user:7", "limit": 10, "windowSeconds": 60}] * 2
+
+
+def test_the_local_count_is_not_used_while_the_node_app_answers():
+    # Local limit of 1, but the Node app says yes every time: it is the authority.
+    answers = [{"allowed": True, "retryAfterMs": 0}] * 3
+    for c in make_client(ok):
+        app.state.rate_limiter = shared(
+            1, 60, chat_service_secret=LIMIT_SECRET,
+            transport=httpx.MockTransport(limit_handler(answers, [])),
+        )
+        assert [post(c).status_code for _ in range(3)] == [200, 200, 200]
+
+
+def test_when_the_node_app_cannot_answer_the_local_count_does():
+    for failure in (
+        httpx.ConnectError("down"),
+        500,
+        404,
+        {"nope": 1},
+        {"allowed": "yes", "retryAfterMs": 0},
+    ):
+        answers = [failure, failure, failure]
+        for c in make_client(ok):
+            app.state.rate_limiter = shared(
+                1, 60, chat_service_secret=LIMIT_SECRET,
+                transport=httpx.MockTransport(limit_handler(answers, [])),
+            )
+            assert post(c).status_code == 200  # counted locally
+            assert post(c).status_code == 429  # and refused locally
+
+
+def test_without_a_secret_nothing_leaves_the_process():
+    def forbidden(request):
+        raise AssertionError("the Node app must not be asked without a secret")
+
+    for secret in (None, "too-short"):
+        kwargs = {"chat_service_secret": secret} if secret else {}
+        for c in make_client(ok):
+            app.state.rate_limiter = shared(
+                1, 60, transport=httpx.MockTransport(forbidden), **kwargs
+            )
+            assert post(c).status_code == 200
+            assert post(c).status_code == 429
+
+
+def test_the_secret_is_not_logged(caplog):
+    caplog.set_level("DEBUG")
+    for c in make_client(ok):
+        app.state.rate_limiter = shared(
+            5, 60, chat_service_secret=LIMIT_SECRET,
+            transport=httpx.MockTransport(limit_handler([httpx.ConnectError("down")], [])),
+        )
+        post(c)
+    assert LIMIT_SECRET not in caplog.text

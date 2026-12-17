@@ -1,5 +1,6 @@
 /**
- * Where the Python chat service (backend/) leaves a finished exchange.
+ * What the Python chat service (backend/) needs from this app: somewhere to
+ * leave a finished exchange, and a shared count for its per-user rate limit.
  *
  * That service streams the model's reply to the browser and holds no database,
  * so saved chats would otherwise have nowhere to go. It sends the exchange here
@@ -12,12 +13,19 @@
  * exchange is for, having learned that from this app's own `auth.me`. The route
  * does not exist (404) unless a secret of at least 32 characters is set, so a
  * deployment that does not run the service exposes nothing.
+ *
+ * The second route, `/api/internal/rate-limit`, counts one request against a
+ * key in the same shared table every other limiter here uses. The service
+ * keeps its own in-memory count, which each worker has to itself: with four
+ * workers a limit of ten a minute is forty. Asking here makes it ten for the
+ * user whichever worker answers, and survives a restart.
  */
 
 import type { Express, Request, Response } from "express";
 import { z } from "zod";
 import { CHAT_LIMITS } from "@shared/chat";
 import { storeChatExchange } from "./chat";
+import { RateLimiter } from "./rateLimit";
 import { safeEqual } from "./totp";
 
 const MIN_SECRET_LENGTH = 32;
@@ -46,17 +54,23 @@ function bearer(req: Request): string {
   return header.startsWith("Bearer ") ? header.slice(7) : "";
 }
 
-export async function chatStoreHandler(req: Request, res: Response) {
+/** Answers 404 or 401 itself and returns false when the caller is not the service. */
+function authorized(req: Request, res: Response): boolean {
   const secret = configuredSecret();
   if (!secret) {
     res.status(404).json({ error: "Not found" });
-    return;
+    return false;
   }
 
   if (!safeEqual(bearer(req), secret)) {
     res.status(401).json({ error: "Unauthorized" });
-    return;
+    return false;
   }
+  return true;
+}
+
+export async function chatStoreHandler(req: Request, res: Response) {
+  if (!authorized(req, res)) return;
 
   const parsed = body.safeParse(req.body);
   if (!parsed.success) {
@@ -71,8 +85,58 @@ export async function chatStoreHandler(req: Request, res: Response) {
   res.json({ conversationId });
 }
 
+const rateBody = z.object({
+  // "user:<id>" and the like. The service builds it; this only counts it.
+  key: z.string().min(1).max(100),
+  limit: z.number().int().min(1).max(10_000),
+  windowSeconds: z.number().int().min(1).max(3600),
+});
+
+/**
+ * One limiter per (limit, window) the service asks for. They share a table name,
+ * so the count is the same row whichever instance answers; the instances only
+ * differ in the numbers they apply, and the service sends the same two always.
+ * The parameters are range-checked above, so the map cannot grow without bound.
+ */
+const limiters = new Map<string, RateLimiter>();
+
+function limiterFor(limit: number, windowSeconds: number): RateLimiter {
+  const id = `${limit}:${windowSeconds}`;
+  let limiter = limiters.get(id);
+  if (!limiter) {
+    limiter = new RateLimiter({
+      name: "chatServiceUser",
+      limit,
+      windowMs: windowSeconds * 1000,
+    });
+    limiters.set(id, limiter);
+  }
+  return limiter;
+}
+
+export async function chatRateLimitHandler(req: Request, res: Response) {
+  if (!authorized(req, res)) return;
+
+  const parsed = rateBody.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: "Invalid request" });
+    return;
+  }
+
+  const { key, limit, windowSeconds } = parsed.data;
+  const result = await limiterFor(limit, windowSeconds).check(key);
+  res.json(
+    result.allowed
+      ? { allowed: true, retryAfterMs: 0 }
+      : { allowed: false, retryAfterMs: result.retryAfterMs }
+  );
+}
+
 export function registerChatStoreRoute(app: Express) {
   app.post("/api/internal/chat-turns", (req, res, next) => {
     chatStoreHandler(req, res).catch(next);
+  });
+  app.post("/api/internal/rate-limit", (req, res, next) => {
+    chatRateLimitHandler(req, res).catch(next);
   });
 }
